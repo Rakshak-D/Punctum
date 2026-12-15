@@ -1,75 +1,168 @@
-# Activity Tape
+# Punctum
 
-A native, dependency-free Android home-screen widget for public GitHub activity. Default account: `Rakshak-D` (editable). No Claude, AI API, tokens, backend, or personal branding on the widget. Java + native `RemoteViews`, minimum Android 8 (API 26), target Android 14, compile API 35.
+A home-screen widget and companion app for your public GitHub commit activity, drawn as **paper tape**.
 
-## Status of this delivery
+Every day is a column of eight tracks (three hours each, India Standard Time). Every commit is a hole punched through the paper, so the wallpaper shows through the widget and the aurora shows through the app. Hole size grows with the number of commits. A commit made in the last three hours glows. A sprocket hole runs down the middle of the tape, between the fourth and fifth track (noon IST).
 
-This archive contains the Android source and build automation, **not an APK**. Android SDK, Gradle, and emulator are not available in the authoring environment, and network downloads there are blocked. The standalone Java statistics tests and XML/source checks were run; the real Android compilation, signing, lint, launcher behavior, live GitHub requests, and physical phone test remain unverified. The GitHub Actions workflow is included to perform the first real build.
+The package id is unchanged: `io.activitytape.widget`.
 
-## Easiest build on Windows (no Android Studio)
+| Widget on a real launcher | Dark | Resized to a short strip |
+|---|---|---|
+| ![](docs/screenshots/launcher-light.png) | ![](docs/screenshots/launcher-dark.png) | ![](docs/screenshots/launcher-resized.png) |
 
-Prerequisites: Git, GitHub CLI (`gh`), a GitHub account with Actions enabled, and permission to push workflow files. The script creates a NEW PRIVATE repository, runs one GitHub Actions build, and downloads the signed debug APK. No existing repository is modified. GitHub Actions uses your account's included minutes or configured billing; check your allowance before running it. Do not run the script if you do not want a repository created.
+| Tape | Rhythm | Repos | Trail | Settings |
+|---|---|---|---|---|
+| ![](docs/screenshots/app-tape.png) | ![](docs/screenshots/app-rhythm.png) | ![](docs/screenshots/app-repos.png) | ![](docs/screenshots/app-trail.png) | ![](docs/screenshots/app-settings.png) |
 
-1. Extract the ZIP to a folder. Open PowerShell in the extracted `activity-tape` folder.
-2. Run `gh auth status`. If not logged in, run `gh auth login`. If the push is rejected for missing workflow scope, run `gh auth refresh -h github.com -s workflow` and follow the GitHub authorization prompt.
-3. Run:
+The launcher and app captures above come from the signed release build on an Android 14 emulator with the real GitHub account `Rakshak-D`. The widget gallery images (`docs/screenshots/widget-*.png`) are rendered by the instrumented tests from a fixed fixture, not from live data.
 
-   ```powershell
-   powershell -NoProfile -ExecutionPolicy Bypass -File .\Build-APK.ps1
-   ```
+## What it does
 
-4. Type `YES` to approve the creation of a new private build repository. The script watches the workflow and downloads `APK\Activity-Tape.apk`. If the script stops after creating the repo, open its Actions page, choose **Build Android widget**, run it if needed, and download the `Activity-Tape-APK` artifact from a successful run. Extract the artifact ZIP to obtain the APK.
+**Widget (the primary product)**
 
-The APK is debug-signed by Android's build tools. This is appropriate for personal testing, not a Play Store release. A future CI run may generate a different debug signing key; uninstall the old version before installing a new build if Android reports a signing mismatch. Uninstalling clears widget settings and cache.
+- Four layouts chosen from the size the launcher actually gives it: strip, small, wide, tall. On Android 12+ it supplies a size map so the launcher picks the layout itself; on older versions the widget re-renders when it is resized.
+- Tap a day column to select that day. The big numeral, the date, the range line and the commit list all follow. Tap the same column again, or wait 20 minutes, to return to today. Selection is per widget.
+- Tall layout: a scrollable list of that day's commits. Tapping a row opens that commit on github.com (only `https://github.com` links are accepted).
+- The sync control shows the last sync time, *SYNCING* while it runs, and *RETRY* if the last attempt failed. A widget with no data says so rather than showing zeros.
+- Light and dark follow the system. The paper is drawn with real transparent holes, so it follows any wallpaper. Four accent palettes (`wallpaper`, `ember`, `moss`, `orchid`, `signal`) in settings; `wallpaper` takes its colours from the system on Android 12+.
+- Font scaling is honoured up to 1.3x; larger values are clamped so the numerals never clip.
 
-### Local alternative
+| Tall | Wide | Small | Strip | Compact wide |
+|---|---|---|---|---|
+| ![](docs/screenshots/widget-tall-light.png) | ![](docs/screenshots/widget-wide-dark.png) | ![](docs/screenshots/widget-small-light.png) | ![](docs/screenshots/widget-strip-dark.png) | ![](docs/screenshots/widget-compact-wide.png) |
 
-Install Android Studio with JDK 17, Android SDK platform 35 and build-tools 35.0.0. Open this folder as an existing Gradle project, choose JDK 17, and select **Build > Generate App Bundles or APKs > Generate APKs** (menu wording varies). Alternatively, with Gradle 8.11.1 on PATH and `ANDROID_HOME` configured, run `gradle :app:assembleDebug :app:lintDebug`. The APK will be at `app/build/outputs/apk/debug/app-debug.apk`.
+| Selected day | Syncing | Error | No data yet |
+|---|---|---|---|
+| ![](docs/screenshots/widget-selected-day.png) | ![](docs/screenshots/widget-syncing.png) | ![](docs/screenshots/widget-error.png) | ![](docs/screenshots/widget-no-data.png) |
 
-## Phone installation
+**App**
 
-1. Transfer the APK to the Android phone, open it, and grant permission to install unknown apps to the file manager if prompted. Only install the APK you built yourself. Disable that permission after installing if desired.
-2. Open Activity Tape. The username is already set; change it if desired and tap **Save & sync**. Internet access is required.
-3. Tap **Add widget**, or long-press the home screen > Widgets > Activity Tape. Resize it to roughly 4 by 4 cells for best readability. Launcher widget support and exact sizing vary.
-4. Tap left/right controls to inspect earlier dates, SYNC to request a fresh fetch, or the diagonal arrow to open the full activity detail screen. Tap the latest commit to open GitHub directly.
+- **Tape**: the full tape with a scrubbable day selector, the day's commits, and a ledger (7 days with week-over-week change, 30 days with active days, current streak, pull requests in 30 days).
+- **Rhythm**: a 7 x 24 punch card of when you commit (touch it to read a cell), three-hour time-of-day and weekday histograms, week-against-week rows, and a few plain-language observations computed on the device.
+- **Repos**: repositories ranked by commits over 7, 30 or 90 days, each with an eight-track fingerprint of when you work on it. Repositories can be hidden from the statistics.
+- **Trail**: progress through the public `deep-ml` learning repository, read from its `progress.json`.
+- **Settings**: account, light / dark / system, palette, haptics, pin the widget from inside the app, sync interval, learning repository, clear cache, and an explanation of what the numbers mean.
+- Empty, first-run, loading, offline and error states are all designed screens, not blank panes.
+- Reduced-motion and the system font scale are respected. The tape and its day selector expose custom accessibility actions, so TalkBack can step through days without a drag gesture.
 
-## Features
+## What the numbers mean
 
-- Cream, charcoal, copper, and muted blue activity instrument, no green/terminal styling.
-- Large date-specific commit counter, 30-day waveform, trailing seven- and thirty-day totals.
-- Previous/next-day selection; full timeline date selection in the app; recent commits and direct links.
-- Open public pull request count, recent merged PR count, active repositories, latest release and Actions run for the most active public repository where available.
-- IST day bucketing for commits, UTC GitHub search window for merged PR counts.
-- Cached results, explicit partial/stale/error state, hourly background sync and manual refresh, subject to OS scheduling and connectivity.
-- Refresh indicator uses a standard Android indeterminate progress indicator when supported by the launcher. Continuous idle animation and animated flip counters are intentionally not promised: native home-screen widgets run in a restricted launcher host. No repeated timers or foreground service to drain battery.
+This matters, because GitHub shows several different "activity" numbers.
 
-## Data semantics and limitations
+| Term | Meaning here |
+|---|---|
+| **Commit** | A commit authored by the account on the **default branch of a public repository**, as indexed by GitHub commit search. |
+| **Day** | The commit's **author date converted to India Standard Time** (UTC+05:30), not the viewer's time zone and not UTC. |
+| **7 days / 30 days** | Rolling windows ending today. The week comparison is the last 7 days against the 7 before them. |
+| **Streak** | Consecutive IST days with at least one commit, ending today, or yesterday if today is still empty (it is shown as alive until midnight). A streak that reaches the oldest indexed day is shown with a plus (for example `16d+`) because older history may exist. |
+| **Contributions** | The green graph on your GitHub profile. **Not implemented.** It includes issues, reviews, private work and commits on non-default branches, and GitHub only exposes it through GraphQL, which needs a token. The app never shows its numbers and never calls them commits. |
 
-GitHub's public commit search indexes commits on default branches; it is not the exact GitHub contribution graph and does not guarantee all activity or private repositories. Commit counts group indexed repository + commit SHA pairs by author date in IST. Search is limited to 1,000 returned items; counts marked `~` may be incomplete. Seven and thirty days are trailing calendar periods ending on the snapshot date, not the selected date. PRs refer to public indexed issues/PR search; counts may be delayed. Release and CI status are for the most active repository, not every repository. Optional API failures are shown as unavailable. A network failure preserves the last good snapshot. Public API rate limits apply; no GitHub credentials are stored or requested.
+Nothing is invented. Every figure is derived from commits fetched from GitHub; there are no hard-coded sample statistics in the shipped app. Test fixtures exist only in the test source sets and in the widget gallery images.
 
-Deep-ML is not implemented because an authorized public API has not been verified. Private GitHub data would require an explicitly authorized, securely stored credential flow, which is outside this token-free first version.
+## Data, privacy and battery
 
-## Sources / build references
+- **Read-only, unauthenticated.** The app calls the public GitHub REST API and `raw.githubusercontent.com`. There is no token, no sign-in and no secret in the app. Private repositories are therefore invisible by design.
+- **No server of mine, no paid API, no analytics.** The only network hosts are `api.github.com` and `raw.githubusercontent.com`.
+- **Request budget.** Commit search allows 10 unauthenticated requests per minute, so a sync spends at most 8. The first sync fetches 30 days; older days are back-filled in 14-day chunks, up to 180 days, in the background. History is kept for 400 days.
+- **Background work** is a single WorkManager periodic job (2 hours by default, configurable) plus one-shot jobs for *sync now* and the back-fill. It requires a network connection, backs off on failure, and a fresh start only re-fetches when the data is older than 20 minutes.
+- **Storage** is one atomically written `snapshot.json` plus a small preferences file. Backup and device-transfer are switched off (`allowBackup=false`, empty data-extraction rules), so nothing leaves the device through Android backup.
+- Opening a commit link goes through a validating activity that accepts only `https://github.com/...`.
 
-- https://developer.android.com/develop/ui/views/appwidgets/advanced
-- https://developer.android.com/build/releases/agp-8-9-0-release-notes
-- https://docs.github.com/en/rest/search/search#search-commits
-- https://docs.github.com/en/rest/search/search#search-issues-and-pull-requests
+## Honest limits
 
-## Version 1.1 — Signal edition
+- **RemoteViews cannot do everything.** The widget cannot swipe, scrub continuously or run arbitrary animations; Android only allows taps, a scrolling list and view flipping there. The widget's interaction is therefore tap-to-select, and the *scrubbing* lives in the app. The "glow" on a fresh commit is part of the drawn image, not an animation.
+- **The tape is a bitmap.** To get real transparent holes and a custom variable font inside RemoteViews, the paper and numerals are drawn to bitmaps. The widget re-renders on size change, selection change and sync. Screen-reader users get a text description of the selected day on the widget.
+- **Widget-picker preview** is a rendered image built from sample data (picker previews cannot show live data). It is the only place sample numbers appear.
+- **GitHub search is not instant.** A commit can take some minutes to appear in search results, and each query returns at most 1000 results. Very heavy days (more than about 1000 commits in the window) will under-count; the app does not hide that, but it cannot fix it without a token.
+- **Public, default-branch commits only.** Commits on other branches, in private repositories, or authored with an email not linked to the account are not counted.
+- **Contribution graph, issues, reviews and stars** are out of scope (see above).
+- **Performance numbers below are from an emulator**, not a physical phone.
 
-The widget now uses a dark ink, ivory, lavender and peach visual system with an LED-style 30-day signal, separate 7- and 30-day statistics, 48 dp navigation controls, and a second recent commit when the widget is tall enough. The companion app puts the data first, with optional account setup, a tap-selectable timeline, date-transition fades respecting Android animation settings, repository ranking bars, and distinct loading/empty/error states. The signal shows relative levels (one sixth of the peak per segment), not an exact linear plot; the selected count and peak are exact for the retrieved data. GitHub fetch, cache, scheduling and date math are unchanged. No continuous home-screen animation, no new network dependency, no private-repository authorization. CI produces a debug-signed APK; an old debug install may require uninstalling first if the signing keys differ.
+## Tests that were actually run
 
-## Version 1.2 — Daybook
+Run on the final tree, on a Pixel 7 profile Android 14 (API 34, x86_64) emulator using the host GPU:
 
-One paper-and-ink canvas, a cobalt monthly stamp and a relative activity trace. The widget uses a native vertically scrollable 30-day daybook (Android 12+ direct RemoteCollectionItems; legacy collection service on Android 8–11). Each day shows the newest indexed commit and the count; tapping it opens that date in the app. Tap the sync timestamp for manual refresh. Home-screen horizontal gestures belong to the launcher. The app supports swiping the large count, scrubbing the trace, tapping the date to open a picker, and a menu for account and widget installation. Date changes animate only when Android animations are enabled. The original GitHub fetch and refresh scheduler are unchanged. The graph is square-root scaled, not a linear quantitative chart; exact counts are displayed separately. Debug signing may require reinstalling when upgrading.
+| Check | Result |
+|---|---|
+| Unit tests (`:app:testDebugUnitTest`): IST day grouping, streaks, week comparison, windows, sync engine and merge, search paging and rate-limit handling, persistence, a static widget-layout guard that fails on any view class RemoteViews cannot inflate | **25 run, 0 failed** |
+| Lint (`:app:lintDebug`, and lint-vital during `assembleRelease`) | **0 errors.** Warnings remain (outdated dependency versions, `UseKtx`, `UnusedAttribute`, `ObsoleteSdkInt`) |
+| Instrumented tests (`:app:connectedDebugAndroidTest`) | **15 run, 0 failed, 0 skipped** |
+| Real launcher (Pixel Launcher on the emulator) | Widget shows in the picker with name, size and preview; pins without "Can't load widget"; renders real data; tap selects a day; dark mode; resized with the launcher's own handles from the tall layout to a short wide one |
+| Data accuracy | `tools/verify-counts.py` recomputes today / 7 d / previous 7 d / 30 d / active days / streak directly from the GitHub API in IST. It matched the app on every figure (3 / 85 / 21 / 408 / 26 / 11 d, +305%) on 2026-12-15 |
+| Install and upgrade | v10 installed, synced real data, then v11 (same key) installed over it with `adb install -r`: succeeded, data kept, no crash |
+| Release signature | `apksigner verify`: verified (v2 scheme) |
 
-## Version 1.3 — Orbit
+The 15 instrumented tests are:
 
-The redesign uses data-driven radial artwork (30 daily marks; mark length increases with the square root of each day's indexed commit count relative to the window peak), an unclipped touch-scrubbable activity curve in the app, variable Bricolage Grotesque display typography and Manrope reading typography, and organic date medallions instead of divider lines. Android 12+ uses the system dynamic palette (wallpaper-derived or user-selected) with dark/light resource variants; older Android versions use a designed fallback palette. No wallpaper image access or runtime font download. The widget keeps the latest day's row and skips other zero-commit dates for compact browsing; all 30 dates remain accessible in the app. Public GitHub data, caching and sync cadence are unchanged. The wallpaper-derived palette is refreshed when the widget updates or the companion app opens; launcher behaviour varies.
+- **Widget (9):** the gallery in four sizes and light/dark; every palette; inflation with real controls and the correct state; selecting a day changes the widget; a stale selection reverts to today; no-data, error and syncing states; a zero-commit day and very large counts; all launcher size shapes; and a regression test for the portrait/landscape size pairing that once made the launcher stretch the widget.
+- **App (6, driven with UiAutomator):** seeded numbers and nothing invented; scrubbing moves the selected day and the commit list; every tab opens with its own content; theme setting persists; hiding a repository changes the statistics; and the frame-time test below.
 
-For a local build run `python tools/prepare-fonts.py` first. The script uses pinned Google Fonts revision 99c71a05dd6b9e1224bd42d3ecef52ad91f72f65, verifies Git blob SHA-1 hashes, and includes the original OFL license notices in the APK. CI runs this automatically. Bricolage Grotesque: Mathieu Triay; Manrope: Mikhail Sharanda. See Google Fonts repositories for sources and licenses.
+Every instrumented test runs inside a sandbox: an offline HTTP fake replaces GitHub, and the user's own account, theme, palette and cached data are saved first and restored afterwards.
 
-## Version 1.4 — Runtime reliability
+### Scrub responsiveness
 
-Preserves the Orbit appearance and wallpaper-derived colours. The widget uses launcher-safe platform typography rather than variable-font resources; the companion app retains Bricolage Grotesque and Manrope. Monthly values explicitly show commits in the last 30 days. The app keeps a single indexed snapshot and retained graph/orbit views. Dragging updates the selected date and count immediately, with no bitmap allocation or GitHub request; the selected-day list changes on release and repository rankings remain untouched. The old stock popup has been replaced by a themed settings sheet. App startup refreshes existing widget instances. The Android 14 instrumentation smoke suite exercises parcelled RemoteViews inflation from a host context, light/dark widget states and collection rows, actual drag events, fixture-derived counts, stable graph and repository views, and settings. The standard build still runs logic checks and Android lint. CI publishes the compiled candidate before the emulator test; a successful complete run is required before declaring it runtime-tested. Vendor launchers still require actual device verification.
+Dragging across the tape was the reported sluggishness. The cause was the hero numeral and date recomposing on every pointer move. They are now drawn in the draw phase from the live index, so a drag changes no composition state.
+
+| Measurement (emulator, host GPU, 1080 x 2400) | Scrub | Scroll the same screen |
+|---|---|---|
+| Before the fix, frame p50 | about 65 ms | about 23-28 ms |
+| After the fix, frame p50 (adb gfxinfo) | about 25 ms | about 18 ms |
+| After the fix, in the instrumented test (FrameMetrics total duration), latest run | 17.7 ms | 25.3 ms |
+
+These emulator durations include the wait for vsync, so they are not frame rates and every row is above 16.7 ms. The claim I can support is relative: **scrubbing now costs about the same as scrolling a list**, and the test asserts that (scrub p50 <= 2 x scroll p50 + 8 ms), failing when no frames were captured instead of passing vacuously. **I have not measured on a physical phone.**
+
+## Build, sign, install
+
+Requirements: JDK 17, Gradle 8.11.1, Android SDK platform 35 and build-tools 35.0.0.
+
+```powershell
+gradle :app:testDebugUnitTest :app:lintDebug :app:assembleRelease
+```
+
+- Release builds are minified and resource-shrunk (R8). Signing reads `PUNCTUM_KEYSTORE` (default `signing/punctum.jks`), `PUNCTUM_KEYSTORE_PASSWORD`, `PUNCTUM_KEY_ALIAS` (default `punctum`) and `PUNCTUM_KEY_PASSWORD`. Without a keystore the release APK is built **unsigned**.
+- `signing/` is git-ignored. **Back up `signing/punctum.jks` and its password.** Updates must be signed with the same key or Android will refuse to install them, and a lost key cannot be recovered.
+- **One-time reinstall.** Earlier builds (1.0, 1.3) were signed with a throw-away "Android Debug" key that was different on every CI run. Android will not let a different key replace them (`INSTALL_FAILED_UPDATE_INCOMPATIBLE`, confirmed on the emulator), so uninstall the old *Activity Tape* once. Every later update signed with the project key installs in place and keeps its data.
+- Local helpers: `tools/env.ps1` (point a shell at the local toolchain), `tools/shots.ps1` (run render tests and pull screenshots), `tools/verify-counts.py` (independent data check), `tools/test-summary.py` (summarise JUnit results).
+
+### Continuous integration
+
+`.github/workflows/build.yml` runs on every push and pull request:
+
+1. **build**: unit tests, lint, signed release APK (when the `PUNCTUM_KEYSTORE_B64`, `PUNCTUM_KEYSTORE_PASSWORD` and `PUNCTUM_KEY_ALIAS` secrets exist), package-identity and signature checks; uploads the APK, SHA-256 sums and reports.
+2. **emulator**: checks at least 12 GiB free (and removes unused preinstalled toolchains to get there), enables KVM, boots an Android 14 emulator, runs `connectedDebugAndroidTest` through `tools/ci-emulator.sh`, and uploads logs, screenshots and the scrub measurement. The job fails if any test fails **or if no test results exist**. The earlier smoke gate looked for a string that `am instrument` never prints and so could never pass; it has been replaced by Gradle's own exit status.
+
+## Design decisions
+
+- **Why paper tape.** Commit activity is a record of *when*, and a punched tape is the oldest honest way to record events over time. Holes are real transparency, not grey dots, so on a home screen the wallpaper becomes part of your data. Barthes' *punctum* is the detail that pricks you in a photograph; here it is the one hole that is lit because you just committed.
+- **Considered and rejected:** a contribution-grid clone (indistinguishable from GitHub and from every other widget); radial / ring charts (poor at 4 x 2); a card-based dashboard (the brief asked for the opposite).
+- **Type.** Fraunces (variable, optical size and softness axes) for numerals and headlines; JetBrains Mono, upper-case and tracked, for labels and tape captions; Instrument Sans for body text. The numerals are drawn into the widget bitmap so a launcher never substitutes a font.
+- **Controls.** The app has no stock Material buttons or switches; every control is built from the same punched-hole vocabulary, which also keeps touch targets at 48 dp or more.
+- **One tape, two surfaces.** The widget and the app draw the same tape from the same code, so a day looks identical in both.
+- **Performance contract.** Anything that follows a finger (the selected index, the hero numeral, the date) is read in the draw phase only; nothing recomposes during a scrub, and the paper bitmaps are cached per size.
+
+## Fonts and licences
+
+Bundled fonts are under the SIL Open Font License 1.1, with the licence texts in `app/src/main/assets/licenses/` and linked from Settings:
+
+- Fraunces (`Fraunces-OFL.txt`)
+- Instrument Sans (`InstrumentSans-OFL.txt`)
+- JetBrains Mono (`JetBrainsMono-OFL.txt`)
+
+The app icon and widget artwork are original and drawn in code or vector XML. "Punctum" is a working name picked to be descriptive rather than distinctive; I did not run a trademark search, so check before publishing it in a store.
+
+## Layout
+
+```
+app/src/main/kotlin/io/activitytape/widget/
+  domain/    IST day model, streaks, comparisons, insights (pure Kotlin, unit-tested)
+  data/      GitHub client, sync engine, store, Deep-ML progress
+  work/      WorkManager scheduling
+  widget/    RemoteViews provider, tape bitmap renderer, commit list service
+  ui/        Compose app: pages, tape scrubber, controls
+app/src/main/res-v2/    layouts, fonts, widget metadata, themes
+app/src/test/           unit tests
+app/src/androidTest/    widget render + UiAutomator tests (offline fixtures)
+tools/                  local toolchain, screenshots, verification scripts
+```
+
+The older Java sources under `app/src/main/java` and `app/src/main/res` are no longer compiled; Gradle points at the directories above.
