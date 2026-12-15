@@ -1,0 +1,10 @@
+<resources>
+<color name="orbit_surface">#211F2D</color>
+<color name="orbit_ink">#F5EDF6</color>
+<color name="orbit_muted">#C7BCCD</color>
+<color name="orbit_accent">#C8B8FF</color>
+<color name="orbit_soft">#44355D</color>
+<color name="orbit_onsoft">#F1DEFF</color>
+<color name="orbit_quiet">#60576A</color>
+<color name="orbit_focus">#FFB7A7</color>
+</resources>

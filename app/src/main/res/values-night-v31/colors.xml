@@ -1,0 +1,10 @@
+<resources>
+<color name="orbit_surface">@android:color/system_neutral1_900</color>
+<color name="orbit_ink">@android:color/system_neutral1_50</color>
+<color name="orbit_muted">@android:color/system_neutral2_200</color>
+<color name="orbit_accent">@android:color/system_accent1_200</color>
+<color name="orbit_soft">@android:color/system_accent2_800</color>
+<color name="orbit_onsoft">@android:color/system_accent2_100</color>
+<color name="orbit_quiet">@android:color/system_neutral2_700</color>
+<color name="orbit_focus">@android:color/system_accent3_200</color>
+</resources>

@@ -26,6 +26,8 @@ jobs:
           javac -d /tmp/tape-tests app/src/main/java/io/activitytape/widget/ActivityMath.java app/src/main/java/io/activitytape/widget/Journal.java tests/ActivityMathTest.java tests/JournalTest.java
           java -cp /tmp/tape-tests io.activitytape.widget.ActivityMathTest
           java -cp /tmp/tape-tests io.activitytape.widget.JournalTest
+      - name: Prepare verified open-source typography
+        run: python3 tools/prepare-fonts.py
       - name: Build signed debug APK
         run: gradle --no-daemon :app:assembleDebug :app:lintDebug
       - name: Collect APK

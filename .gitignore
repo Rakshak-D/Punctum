@@ -6,3 +6,8 @@ local.properties
 *.keystore
 
 APK/
+
+# Generated verified font resources and license notices
+app/src/main/res/font/orbit_*.ttf
+app/src/main/assets/licenses/*-OFL.txt
+APK-v*/
