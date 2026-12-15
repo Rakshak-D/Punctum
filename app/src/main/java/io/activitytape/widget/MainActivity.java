@@ -118,8 +118,8 @@ public final class MainActivity extends Activity {
         });
     }
     private void scrub(ImageView graph,int[] counts){
-        final float[] down=new float[2];final boolean[] dragging={false};final int[] preview={offset};final int slop=ViewConfiguration.get(this).getScaledTouchSlop();
-        graph.setOnClickListener(v->chooseDate());
+        final float[] down=new float[2];final boolean[] dragging={false};final int[] preview={offset},tapOffset={-1};final int slop=ViewConfiguration.get(this).getScaledTouchSlop();
+        graph.setOnClickListener(v->{if(tapOffset[0]>=0){int at=tapOffset[0];tapOffset[0]=-1;if(at!=offset)select(at,v);}else chooseDate();});
         graph.setOnTouchListener((v,e)->{
             switch(e.getActionMasked()){
                 case MotionEvent.ACTION_DOWN:down[0]=e.getX();down[1]=e.getY();dragging[0]=false;preview[0]=offset;return true;
@@ -130,7 +130,8 @@ public final class MainActivity extends Activity {
                     return true;
                 case MotionEvent.ACTION_UP:
                     v.getParent().requestDisallowInterceptTouchEvent(false);
-                    if(dragging[0]||Math.abs(e.getY()-down[1])<=slop){int at=Journal.offsetAt(e.getX(),v.getWidth());if(at!=offset)select(at,v);else graph.setImageBitmap(TapeWidget.chart(counts,offset));}
+                    if(dragging[0]){int at=Journal.offsetAt(e.getX(),v.getWidth());if(at!=offset)select(at,v);else graph.setImageBitmap(TapeWidget.chart(counts,offset));}
+                    else if(Math.abs(e.getY()-down[1])<=slop){tapOffset[0]=Journal.offsetAt(e.getX(),v.getWidth());v.performClick();}
                     return true;
                 case MotionEvent.ACTION_CANCEL:v.getParent().requestDisallowInterceptTouchEvent(false);graph.setImageBitmap(TapeWidget.chart(counts,offset));return true;
                 default:return true;

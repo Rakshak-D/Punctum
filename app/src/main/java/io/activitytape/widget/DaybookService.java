@@ -26,7 +26,7 @@ public final class DaybookService extends RemoteViewsService {
             v.setTextViewText(R.id.day_commit,latest.message);
             v.setTextViewText(R.id.day_more,repo+" · "+TapeWidget.TIME.format(Instant.parse(latest.iso))+(commits.size()>1?" · +"+(commits.size()-1)+" more":""));
         }
-        v.setContentDescription(R.id.day_row,day.format(TapeWidget.DATE)+", "+prefix+commits.size()+" commits. Tap to read the day.");
+        v.setContentDescription(R.id.day_row,day.format(TapeWidget.DATE)+", "+prefix+commits.size()+" commits. "+(commits.isEmpty()?"No indexed activity.":"Latest: "+commits.get(0).message+". " )+"Tap to read the day.");
         v.setOnClickFillInIntent(R.id.day_row,new Intent().putExtra(TapeWidget.DAY_EXTRA,day.toString()));
         return v;
     }
