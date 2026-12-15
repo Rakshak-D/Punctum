@@ -91,7 +91,7 @@ Run on the final tree, on a Pixel 7 profile Android 14 (API 34, x86_64) emulator
 | Data accuracy | `tools/verify-counts.py` recomputes today / 7 d / previous 7 d / 30 d / active days / streak directly from the GitHub API in IST. It matched the app on every figure (3 / 85 / 21 / 408 / 26 / 11 d, +305%) on 2026-12-15 |
 | Install and upgrade | v10 installed, synced real data, then v11 (same key) installed over it with `adb install -r`: succeeded, data kept, no crash |
 | Release signature | `apksigner verify`: verified (v2 scheme), signer `CN=Punctum, OU=Android, O=Punctum` |
-| Same suites on GitHub Actions (software-rendered Android 14 emulator, no GPU) | **25 unit and 15 instrumented tests, 0 failed** (run 49640873639 on commit `ad4c3e9`). The run on the final tree is listed under *Continuous integration* below |
+| Same suites on GitHub Actions (software-rendered Android 14 emulator, no GPU) | **25 unit and 15 instrumented tests, 0 failed, 0 skipped** (run 49651603165 on commit `10c97e8`, the final code). Earlier runs on this branch failed or hung while the CI problems below were found and fixed |
 
 The 15 instrumented tests are:
 
@@ -109,7 +109,7 @@ Dragging across the tape was the reported sluggishness. The cause was the hero n
 | Before the fix, frame p50 | about 65 ms | about 23-28 ms |
 | After the fix, frame p50 (adb gfxinfo) | about 25 ms | about 18 ms |
 | After the fix, in the instrumented test (FrameMetrics total duration), local host-GPU emulator | 17.7 ms | 25.3 ms |
-| Same test on GitHub Actions (software rendering, 720 x 1600) | 204 ms | 379 ms |
+| Same test on GitHub Actions (software rendering, 720 x 1600), final run | 186 ms | 360 ms |
 
 These emulator durations include the wait for vsync, so they are not frame rates and every row is above 16.7 ms. The claim I can support is relative: **scrubbing now costs about the same as scrolling a list**, and the test asserts that (scrub p50 <= 2 x scroll p50 + 8 ms), failing when no frames were captured instead of passing vacuously. **I have not measured on a physical phone.**
 
