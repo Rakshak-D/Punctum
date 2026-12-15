@@ -1,34 +1,53 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:id="@+id/root" android:orientation="vertical" android:layout_width="match_parent" android:layout_height="match_parent" android:padding="11dp" android:background="@drawable/tape_shell">
-    <LinearLayout android:layout_width="match_parent" android:layout_height="30dp" android:gravity="center_vertical" android:orientation="horizontal">
-        <TextView android:id="@+id/date" android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent" android:gravity="center_vertical" android:text="TODAY" android:textColor="#E9DFCB" android:fontFamily="sans-serif-condensed" android:textStyle="bold" android:textSize="12sp" android:letterSpacing="0.08"/>
-        <TextView android:id="@+id/status" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="NOT SYNCED" android:textColor="#EBA65F" android:textSize="9sp" android:maxLines="1"/>
-        <ProgressBar android:id="@+id/loading" style="?android:attr/progressBarStyleSmall" android:layout_width="18dp" android:layout_height="18dp" android:layout_marginStart="6dp" android:visibility="gone" android:indeterminateTint="#EBA65F"/>
+    android:id="@+id/root" android:orientation="vertical" android:layout_width="match_parent"
+    android:layout_height="match_parent" android:padding="12dp" android:background="@drawable/tape_shell">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="24dp" android:gravity="center_vertical" android:orientation="horizontal">
+        <TextView android:id="@+id/date" android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent" android:gravity="center_vertical" android:text="TODAY" android:textColor="#F7F1E8" android:fontFamily="sans-serif-medium" android:textSize="12sp" android:maxLines="1" android:ellipsize="end" />
+        <TextView android:id="@+id/status" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="NOT SYNCED" android:textColor="#C7C2E0" android:fontFamily="sans-serif-medium" android:textSize="10sp" android:maxLines="1"/>
+        <ProgressBar android:id="@+id/loading" style="?android:attr/progressBarStyleSmall" android:layout_width="16dp" android:layout_height="16dp" android:layout_marginStart="5dp" android:visibility="gone" android:indeterminateTint="#BDB7FF"/>
     </LinearLayout>
-    <LinearLayout android:id="@+id/paper" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:minHeight="112dp" android:orientation="vertical" android:background="@drawable/tape_paper" android:padding="10dp">
-        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical">
-            <TextView android:id="@+id/count" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="--" android:fontFamily="monospace" android:textStyle="bold" android:textColor="#242323" android:textSize="42sp" android:maxLines="1" android:includeFontPadding="false"/>
-            <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content" android:orientation="vertical" android:gravity="end">
-                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="COMMITS" android:textColor="#746453" android:textSize="9sp" android:letterSpacing="0.1"/>
-                <TextView android:id="@+id/week" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="7D  --" android:textColor="#302C29" android:textStyle="bold" android:textSize="12sp" android:fontFamily="monospace"/>
-                <TextView android:id="@+id/month" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="30D --" android:textColor="#302C29" android:textSize="12sp" android:fontFamily="monospace"/>
-            </LinearLayout>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="58dp" android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginTop="2dp">
+        <LinearLayout android:layout_width="0dp" android:layout_weight="1.25" android:layout_height="match_parent" android:orientation="vertical" android:gravity="center_vertical">
+            <TextView android:id="@+id/count" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="--" android:fontFamily="sans-serif-condensed" android:textStyle="bold" android:textColor="#F7F1E8" android:textSize="42sp" android:maxLines="1" android:includeFontPadding="false" android:autoSizeTextType="uniform" android:autoSizeMinTextSize="23sp" android:autoSizeMaxTextSize="42sp" android:autoSizeStepGranularity="1sp"/>
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="COMMITS" android:textColor="#B8B6C8" android:fontFamily="sans-serif-medium" android:textSize="10sp" android:letterSpacing="0.1"/>
         </LinearLayout>
-        <ImageView android:id="@+id/timeline" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:minHeight="35dp" android:scaleType="fitXY" android:contentDescription="30-day commit history"/>
-        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal">
-            <TextView android:id="@+id/range_start" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:text="30 DAYS AGO" android:textColor="#746453" android:textSize="8sp" android:fontFamily="monospace"/>
-            <TextView android:id="@+id/range_end" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="TODAY" android:textColor="#A13D2D" android:textSize="8sp" android:textStyle="bold" android:fontFamily="monospace"/>
+        <View android:layout_width="1dp" android:layout_height="40dp" android:background="#49475B" android:layout_marginEnd="10dp"/>
+        <LinearLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent" android:gravity="center" android:orientation="vertical">
+            <TextView android:id="@+id/week" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="--" android:textColor="#BDB7FF" android:gravity="center" android:textSize="22sp" android:fontFamily="sans-serif-condensed" android:textStyle="bold" android:maxLines="1" android:includeFontPadding="false"/>
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="7 DAYS" android:textColor="#B8B6C8" android:textSize="9sp" android:letterSpacing="0.06"/>
+        </LinearLayout>
+        <LinearLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent" android:gravity="center" android:orientation="vertical">
+            <TextView android:id="@+id/month" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="--" android:textColor="#FFC19A" android:gravity="center" android:textSize="22sp" android:fontFamily="sans-serif-condensed" android:textStyle="bold" android:maxLines="1" android:includeFontPadding="false"/>
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="30 DAYS" android:textColor="#B8B6C8" android:textSize="9sp" android:letterSpacing="0.06"/>
         </LinearLayout>
     </LinearLayout>
-    <LinearLayout android:layout_width="match_parent" android:layout_height="42dp" android:orientation="horizontal" android:gravity="center_vertical" android:paddingTop="4dp">
-        <TextView android:id="@+id/latest" android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent" android:gravity="center_vertical" android:text="Tap refresh to sync" android:textColor="#E9DFCB" android:textSize="11sp" android:maxLines="2" android:ellipsize="end"/>
-        <TextView android:id="@+id/pr" android:layout_width="wrap_content" android:layout_height="wrap_content" android:paddingStart="5dp" android:text="PR --" android:textColor="#A9BDE8" android:fontFamily="monospace" android:textSize="11sp"/>
+    <LinearLayout android:id="@+id/paper" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:orientation="vertical" android:background="@drawable/tape_paper" android:paddingStart="10dp" android:paddingEnd="10dp" android:paddingTop="7dp" android:paddingBottom="6dp" android:layout_marginTop="8dp">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="15dp" android:orientation="horizontal" android:gravity="center_vertical">
+            <TextView android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:text="30-DAY SIGNAL" android:fontFamily="sans-serif-medium" android:textColor="#D5D1E8" android:textSize="10sp" android:letterSpacing="0.07"/>
+            <TextView android:id="@+id/signal_peak" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="PEAK --" android:textColor="#B8B6C8" android:textSize="9sp" android:maxLines="1"/>
+        </LinearLayout>
+        <ImageView android:id="@+id/timeline" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:minHeight="35dp" android:scaleType="fitCenter" android:contentDescription="30-day commit history"/>
+        <LinearLayout android:layout_width="match_parent" android:layout_height="14dp" android:gravity="center_vertical" android:orientation="horizontal">
+            <TextView android:id="@+id/range_start" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:text="30 DAYS AGO" android:textColor="#B8B6C8" android:textSize="9sp" android:fontFamily="sans-serif-medium"/>
+            <TextView android:id="@+id/range_end" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="TODAY" android:textColor="#B8B6C8" android:textSize="9sp" android:fontFamily="sans-serif-medium"/>
+        </LinearLayout>
     </LinearLayout>
-    <LinearLayout android:layout_width="match_parent" android:layout_height="34dp" android:orientation="horizontal" android:gravity="center_vertical">
-        <TextView android:id="@+id/prev" android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent" android:background="@drawable/tape_button" android:gravity="center" android:text="&#x25C0;" android:textColor="#E9DFCB" android:textSize="15sp" android:contentDescription="Previous day"/>
-        <TextView android:id="@+id/next" android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent" android:layout_marginStart="5dp" android:background="@drawable/tape_button" android:gravity="center" android:text="&#x25B6;" android:textColor="#E9DFCB" android:textSize="15sp" android:contentDescription="Next day"/>
-        <TextView android:id="@+id/refresh" android:layout_width="0dp" android:layout_weight="1.2" android:layout_height="match_parent" android:layout_marginStart="5dp" android:background="@drawable/tape_button" android:gravity="center" android:text="&#x21BB;  SYNC" android:textColor="#EBA65F" android:textSize="10sp" android:textStyle="bold" android:contentDescription="Refresh GitHub activity"/>
-        <TextView android:id="@+id/detail" android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent" android:layout_marginStart="5dp" android:background="@drawable/tape_button" android:gravity="center" android:text="&#x2197;" android:textColor="#A9BDE8" android:textSize="18sp" android:contentDescription="Open activity details"/>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="48dp" android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginTop="3dp">
+        <LinearLayout android:id="@+id/latest_item" android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent" android:orientation="vertical" android:gravity="center_vertical" android:paddingEnd="7dp">
+            <TextView android:id="@+id/latest_repo" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="RECENT ACTIVITY" android:textColor="#FFC19A" android:textSize="10sp" android:fontFamily="sans-serif-medium" android:maxLines="1" android:ellipsize="end"/>
+            <TextView android:id="@+id/latest" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Tap sync to load commits" android:textColor="#F7F1E8" android:textSize="12sp" android:maxLines="2" android:ellipsize="end"/>
+        </LinearLayout>
+        <TextView android:id="@+id/pr" android:layout_width="52dp" android:layout_height="48dp" android:gravity="center" android:text="PR --" android:textColor="#BDB7FF" android:fontFamily="sans-serif-medium" android:textSize="12sp" android:contentDescription="Open pull request details"/>
+    </LinearLayout>
+    <LinearLayout android:id="@+id/second_item" android:layout_width="match_parent" android:layout_height="48dp" android:orientation="vertical" android:gravity="center_vertical" android:visibility="gone">
+        <TextView android:id="@+id/second_repo" android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="#FFC19A" android:textSize="10sp" android:fontFamily="sans-serif-medium" android:maxLines="1" android:ellipsize="end"/>
+        <TextView android:id="@+id/second_message" android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="#F7F1E8" android:textSize="12sp" android:maxLines="2" android:ellipsize="end"/>
+    </LinearLayout>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="48dp" android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginTop="3dp">
+        <TextView android:id="@+id/prev" android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent" android:background="@drawable/tape_button" android:gravity="center" android:text="&#x2039;" android:textColor="#F7F1E8" android:textSize="28sp" android:contentDescription="Previous day"/>
+        <TextView android:id="@+id/next" android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent" android:layout_marginStart="5dp" android:background="@drawable/tape_button" android:gravity="center" android:text="&#x203A;" android:textColor="#F7F1E8" android:textSize="28sp" android:contentDescription="Next day"/>
+        <TextView android:id="@+id/refresh" android:layout_width="0dp" android:layout_weight="1.25" android:layout_height="match_parent" android:layout_marginStart="5dp" android:background="@drawable/tape_sync" android:gravity="center" android:text="&#x21BB; SYNC" android:textColor="#171722" android:textSize="11sp" android:fontFamily="sans-serif-medium" android:contentDescription="Refresh GitHub activity"/>
+        <TextView android:id="@+id/detail" android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent" android:layout_marginStart="5dp" android:background="@drawable/tape_button" android:gravity="center" android:text="&#x2197;" android:textColor="#BDB7FF" android:textSize="20sp" android:contentDescription="Open activity details"/>
     </LinearLayout>
 </LinearLayout>

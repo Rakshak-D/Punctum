@@ -55,3 +55,7 @@ Deep-ML is not implemented because an authorized public API has not been verifie
 - https://developer.android.com/build/releases/agp-8-9-0-release-notes
 - https://docs.github.com/en/rest/search/search#search-commits
 - https://docs.github.com/en/rest/search/search#search-issues-and-pull-requests
+
+## Version 1.1 — Signal edition
+
+The widget now uses a dark ink, ivory, lavender and peach visual system with an LED-style 30-day signal, separate 7- and 30-day statistics, 48 dp navigation controls, and a second recent commit when the widget is tall enough. The companion app puts the data first, with optional account setup, a tap-selectable timeline, date-transition fades respecting Android animation settings, repository ranking bars, and distinct loading/empty/error states. The signal shows relative levels (one sixth of the peak per segment), not an exact linear plot; the selected count and peak are exact for the retrieved data. GitHub fetch, cache, scheduling and date math are unchanged. No continuous home-screen animation, no new network dependency, no private-repository authorization. CI produces a debug-signed APK; an old debug install may require uninstalling first if the signing keys differ.
