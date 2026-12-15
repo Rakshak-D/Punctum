@@ -90,7 +90,8 @@ Run on the final tree, on a Pixel 7 profile Android 14 (API 34, x86_64) emulator
 | Real launcher (Pixel Launcher on the emulator) | Widget shows in the picker with name, size and preview; pins without "Can't load widget"; renders real data; tap selects a day; dark mode; resized with the launcher's own handles from the tall layout to a short wide one |
 | Data accuracy | `tools/verify-counts.py` recomputes today / 7 d / previous 7 d / 30 d / active days / streak directly from the GitHub API in IST. It matched the app on every figure (3 / 85 / 21 / 408 / 26 / 11 d, +305%) on 2026-12-15 |
 | Install and upgrade | v10 installed, synced real data, then v11 (same key) installed over it with `adb install -r`: succeeded, data kept, no crash |
-| Release signature | `apksigner verify`: verified (v2 scheme) |
+| Release signature | `apksigner verify`: verified (v2 scheme), signer `CN=Punctum, OU=Android, O=Punctum` |
+| Same suites on GitHub Actions (software-rendered Android 14 emulator, no GPU) | **25 unit and 15 instrumented tests, 0 failed** (run 49640873639 on commit `ad4c3e9`). The run on the final tree is listed under *Continuous integration* below |
 
 The 15 instrumented tests are:
 
@@ -107,7 +108,8 @@ Dragging across the tape was the reported sluggishness. The cause was the hero n
 |---|---|---|
 | Before the fix, frame p50 | about 65 ms | about 23-28 ms |
 | After the fix, frame p50 (adb gfxinfo) | about 25 ms | about 18 ms |
-| After the fix, in the instrumented test (FrameMetrics total duration), latest run | 17.7 ms | 25.3 ms |
+| After the fix, in the instrumented test (FrameMetrics total duration), local host-GPU emulator | 17.7 ms | 25.3 ms |
+| Same test on GitHub Actions (software rendering, 720 x 1600) | 204 ms | 379 ms |
 
 These emulator durations include the wait for vsync, so they are not frame rates and every row is above 16.7 ms. The claim I can support is relative: **scrubbing now costs about the same as scrolling a list**, and the test asserts that (scrub p50 <= 2 x scroll p50 + 8 ms), failing when no frames were captured instead of passing vacuously. **I have not measured on a physical phone.**
 
@@ -128,8 +130,16 @@ gradle :app:testDebugUnitTest :app:lintDebug :app:assembleRelease
 
 `.github/workflows/build.yml` runs on every push and pull request:
 
-1. **build**: unit tests, lint, signed release APK (when the `PUNCTUM_KEYSTORE_B64`, `PUNCTUM_KEYSTORE_PASSWORD` and `PUNCTUM_KEY_ALIAS` secrets exist), package-identity and signature checks; uploads the APK, SHA-256 sums and reports.
-2. **emulator**: checks at least 12 GiB free (and removes unused preinstalled toolchains to get there), enables KVM, boots an Android 14 emulator, runs `connectedDebugAndroidTest` through `tools/ci-emulator.sh`, and uploads logs, screenshots and the scrub measurement. The job fails if any test fails **or if no test results exist**. The earlier smoke gate looked for a string that `am instrument` never prints and so could never pass; it has been replaced by Gradle's own exit status.
+1. **build**: unit tests, lint, release APK, package-identity check; uploads the APK, SHA-256 sums and reports. The APK is **signed only when the repository secrets `PUNCTUM_KEYSTORE_B64`, `PUNCTUM_KEYSTORE_PASSWORD` and `PUNCTUM_KEY_ALIAS` exist**; without them CI uploads an unsigned APK (`Punctum-unsigned.apk`) and says so in a warning. The signed APK from this README's build is the one to install.
+2. **emulator**: checks at least 12 GiB free (removing unused preinstalled toolchains to get there), enables KVM, boots an Android 14 emulator with 4 cores and 4 GiB, runs `connectedDebugAndroidTest` through `tools/ci-emulator.sh`, and uploads logs, screenshots and the scrub measurement. The job fails if any test fails **or if no results exist**.
+
+What the first CI runs taught, and what changed (the tests were fixed, not disabled):
+
+- The old smoke gate looked for a string that `am instrument` never prints, so it could not pass. It was replaced by Gradle's own exit status.
+- The old disk check set a variable on one line and read it on the next; the emulator action runs every line in its own shell, so it failed even with 28 GB free.
+- On a software-rendered emulator a frame takes 1-2 seconds at 1080 x 2400, which made fixed 4-second UI waits expire and detached the frame listener too early. CI now runs the emulator at 720 x 1600 / 280 dpi (the same 411 dp layout, 2.25x fewer pixels), UI waits are bounded by 20 s but return as soon as the condition holds, and the frame measurement waits for late frames.
+- One UI test clicked a row while the pager was still sliding in. It now waits until the row's bounds stop changing.
+- Once, after all tests had passed, the action's emulator teardown hung until the job timeout. The script now stops the emulator itself, and the test step is capped at 25 minutes.
 
 ## Design decisions
 

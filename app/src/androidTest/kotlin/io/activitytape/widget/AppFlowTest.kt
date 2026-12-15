@@ -31,6 +31,15 @@ class AppFlowTest {
     private lateinit var activity: android.app.Activity
     private val sandbox by lazy { Sandbox(ctx.app()) }
 
+    /** On any failure keep what was on screen, so a CI-only failure can be read instead of guessed at. */
+    @get:org.junit.Rule val onFailure = object : org.junit.rules.TestWatcher() {
+        override fun failed(e: Throwable?, d: org.junit.runner.Description?) {
+            val name = d?.methodName ?: "unknown"
+            try { shot("FAILED_$name") } catch (_: Throwable) {}
+            try { device.dumpWindowHierarchy(File(File(ctx.getExternalFilesDir(null), "shots").apply { mkdirs() }, "FAILED_$name.xml")) } catch (_: Throwable) {}
+        }
+    }
+
     @Before fun seed() {
         device.wakeUp(); device.executeShellCommand("svc power stayon true")
         sandbox.enter(today); ctx.app().settings.palette = "ember"
@@ -101,14 +110,24 @@ class AppFlowTest {
 
     @Test fun repositoryCanBeHiddenFromStats() {
         device.findObject(By.pkg(pkg).descStartsWith("REPOS tab")).click()
-        val row = stable(By.pkg(pkg).descContains("atlas, "))
-        assertNotNull("atlas row missing", row)
-        row!!.click()
-        var hide = device.wait(Until.findObject(By.pkg(pkg).text("HIDE FROM STATS")), PATIENCE)
-        if (hide == null) { device.findObject(By.pkg(pkg).descContains("atlas, "))?.click(); hide = device.wait(Until.findObject(By.pkg(pkg).text("HIDE FROM STATS")), PATIENCE) }
-        assertNotNull("expanded repository did not offer HIDE FROM STATS", hide)
+        assertNotNull("atlas row missing", stable(By.pkg(pkg).descContains("atlas, ")))
+        // A tap that lands while the pager is still settling is consumed like any tap on a moving scrollable, so go by the row's own
+        // state: tap only while it still says "Expand", and wait for the button once it says "Collapse".
+        var hide: androidx.test.uiautomator.UiObject2? = null
+        var desc: String? = null
+        repeat(4) {
+            if (hide != null) return@repeat
+            val row = device.findObject(By.pkg(pkg).descContains("atlas, "))
+            desc = row?.contentDescription
+            if (desc?.endsWith("Expand") == true) row!!.click()
+            hide = device.wait(Until.findObject(By.pkg(pkg).text("HIDE FROM STATS")), 6_000)
+        }
+        assertNotNull("expanded repository did not offer HIDE FROM STATS (row said: $desc)", hide)
         hide!!.click()
-        assertTrue(ctx.app().settings.hiddenRepos.contains("fixture/atlas"))
+        // the ViewModel writes the setting asynchronously, so poll instead of reading it the instant the button is tapped
+        val saveBy = System.currentTimeMillis() + PATIENCE
+        while (System.currentTimeMillis() < saveBy && !ctx.app().settings.hiddenRepos.contains("fixture/atlas")) Thread.sleep(100)
+        assertTrue("hiding did not persist fixture/atlas", ctx.app().settings.hiddenRepos.contains("fixture/atlas"))
         val gone = device.wait(Until.gone(By.pkg(pkg).descContains("atlas, ")), PATIENCE)
         shot("app_repo_hidden")
         assertTrue("atlas still listed after hiding", gone)
