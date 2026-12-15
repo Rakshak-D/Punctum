@@ -1,17 +1,93 @@
-plugins { id 'com.android.application' }
+plugins {
+    id 'com.android.application'
+    id 'org.jetbrains.kotlin.android'
+    id 'org.jetbrains.kotlin.plugin.compose'
+}
+
+// Release signing comes from the environment so no secret ever lives in the repository.
+// Locally: signing/punctum.jks (git-ignored). In CI: restored from the PUNCTUM_KEYSTORE_B64 secret.
+def ksPath = System.getenv('PUNCTUM_KEYSTORE') ?: rootProject.file('signing/punctum.jks').path
+def ksReady = file(ksPath).exists() && System.getenv('PUNCTUM_KEYSTORE_PASSWORD')
+
 android {
+    // The package identity is intentionally unchanged so that existing installs upgrade in place.
     namespace 'io.activitytape.widget'
     compileSdk 35
+
     defaultConfig {
         applicationId 'io.activitytape.widget'
         minSdk 26
-        targetSdk 34
-        testInstrumentationRunner 'io.activitytape.widget.SmokeRunner'
-        versionCode 5
-        versionName '1.4'
+        targetSdk 35
+        versionCode((project.findProperty('punctumVersionCode') ?: '10') as int) // overridable so upgrade tests can build a newer APK
+        versionName '2.0.0'
+        testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
     }
+
+    signingConfigs {
+        if (ksReady) {
+            release {
+                storeFile file(ksPath)
+                storePassword System.getenv('PUNCTUM_KEYSTORE_PASSWORD')
+                keyAlias System.getenv('PUNCTUM_KEY_ALIAS') ?: 'punctum'
+                keyPassword System.getenv('PUNCTUM_KEY_PASSWORD') ?: System.getenv('PUNCTUM_KEYSTORE_PASSWORD')
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            if (ksReady) signingConfig signingConfigs.release
+        }
+    }
+
+    sourceSets {
+        // Legacy Java sources of the pre-2.0 widget stay on disk until removed from git; they are not compiled.
+        main.java.srcDirs = ['src/main/kotlin']
+        main.res.srcDirs = ['src/main/res-v2']
+        androidTest.java.srcDirs = ['src/androidTest/kotlin']
+        test.java.srcDirs = ['src/test/kotlin']
+    }
+
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
+    kotlinOptions { jvmTarget = '17' }
+    buildFeatures { compose true; buildConfig true }
+    lint {
+        abortOnError true
+        warningsAsErrors false
+        checkReleaseBuilds true
+    }
+    testOptions { unitTests { returnDefaultValues = true } }
+    packaging { resources { excludes += ['/META-INF/{AL2.0,LGPL2.1}', '/META-INF/versions/**'] } }
+}
+
+dependencies {
+    def composeBom = platform('androidx.compose:compose-bom:2025.05.01')
+    implementation composeBom
+    implementation 'androidx.core:core-ktx:1.16.0'
+    implementation 'androidx.activity:activity-compose:1.10.1'
+    implementation 'androidx.lifecycle:lifecycle-runtime-compose:2.9.0'
+    implementation 'androidx.lifecycle:lifecycle-viewmodel-compose:2.9.0'
+    implementation 'androidx.compose.ui:ui'
+    implementation 'androidx.compose.ui:ui-graphics'
+    implementation 'androidx.compose.foundation:foundation'
+    implementation "androidx.compose.material3:material3"
+    implementation 'androidx.compose.animation:animation'
+    implementation 'androidx.work:work-runtime-ktx:2.10.1'
+
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.json:json:20240303'
+
+    androidTestImplementation composeBom
+    androidTestImplementation 'androidx.test.ext:junit:1.2.1'
+    androidTestImplementation 'androidx.test:runner:1.6.2'
+    androidTestImplementation 'androidx.test:rules:1.6.1'
+    androidTestImplementation 'androidx.test.uiautomator:uiautomator:2.3.0'
+    androidTestImplementation 'androidx.compose.ui:ui-test-junit4'
+    debugImplementation 'androidx.compose.ui:ui-test-manifest'
 }

@@ -1,0 +1,123 @@
+package io.activitytape.widget.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.*
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import io.activitytape.widget.MainViewModel
+import io.activitytape.widget.SyncState
+import io.activitytape.widget.domain.Ist
+import kotlinx.coroutines.launch
+import java.time.LocalDate
+
+private val TABS = listOf("TAPE", "RHYTHM", "REPOS", "TRAIL")
+
+@Composable
+fun PunctumRoot(vm: MainViewModel, requestedDay: LocalDate?, onDayConsumed: () -> Unit) {
+    val prefs by vm.prefs.collectAsState()
+    val activity by vm.activity.collectAsState()
+    val sync by vm.sync.collectAsState()
+    val arrivals by vm.arrivals.collectAsState()
+    val snapshot by vm.snapshot.collectAsState()
+    val c = LocalColors.current
+
+    val pager = rememberPagerState { TABS.size }
+    val scope = rememberCoroutineScope()
+    var selectedEpoch by rememberSaveable { mutableLongStateOf(Ist.today().toEpochDay()) }
+    var settingsOpen by rememberSaveable { mutableStateOf(false) }
+    val today = activity?.today ?: Ist.today()
+    val selected = LocalDate.ofEpochDay(selectedEpoch).let { if (it.isAfter(today)) today else it }
+
+    LaunchedEffect(requestedDay) { requestedDay?.let { selectedEpoch = it.toEpochDay(); pager.scrollToPage(0); settingsOpen = false; onDayConsumed() } }
+
+    val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+
+    Box(Modifier.fillMaxSize().aurora(c)) {
+        Column(Modifier.fillMaxSize().padding(top = top)) {
+            Header(sync, pager.currentPage, pager.currentPageOffsetFraction, onTab = { scope.launch { pager.animateScrollToPage(it) } }, onSync = vm::syncNow, onSettings = { settingsOpen = true })
+            HorizontalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1, key = { it }) { page ->
+                Box(Modifier.padding(horizontal = 12.dp)) {
+                    when (page) {
+                        0 -> TapePage(activity, sync, prefs.login, selected, arrivals, { selectedEpoch = it.toEpochDay() }, vm::syncNow, bottom)
+                        1 -> RhythmPage(activity, bottom)
+                        2 -> ReposPage(activity, prefs.hidden.size, vm::toggleRepo, vm::showAllRepos, bottom)
+                        else -> TrailPage(snapshot?.learning, today, prefs.learningRepo, prefs.login, bottom) { settingsOpen = true }
+                    }
+                }
+            }
+        }
+        AnimatedVisibility(settingsOpen, enter = slideInVertically(if (LocalReduceMotion.current) tween(0) else tween(320, easing = FastOutSlowInEasing)) { it } + fadeIn(tween(120)),
+            exit = slideOutVertically(if (LocalReduceMotion.current) tween(0) else tween(240)) { it } + fadeOut(tween(120))) {
+            BackHandler { settingsOpen = false }
+            SettingsScreen(prefs, sync, snapshot, SettingsActions(
+                onLogin = vm::setLogin, onTheme = vm::setTheme, onPalette = vm::setPalette, onHaptics = vm::setHaptics, onSyncHours = vm::setSyncHours,
+                onSyncNow = vm::syncNow, onLearningRepo = vm::setLearningRepo, onShowAll = vm::showAllRepos, onClearCache = vm::clearCache,
+            ), { settingsOpen = false }, top + 12.dp, bottom)
+        }
+    }
+}
+
+@Composable
+private fun Header(sync: SyncState, page: Int, offset: Float, onTab: (Int) -> Unit, onSync: () -> Unit, onSettings: () -> Unit) {
+    val c = LocalColors.current
+    val onAurora = if (c.dark) androidx.compose.ui.graphics.Color(0xFFF4F0EA) else androidx.compose.ui.graphics.Color(0xFF14120F)
+    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+        Row(Modifier.fillMaxWidth().padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Txt("punctum", Type.headline(26.sp), Modifier.weight(1f), color = onAurora)
+            SyncGlyph(sync, onAurora, onSync)
+            Box(Modifier.size(48.dp).pressable(label = "Settings", onClick = onSettings), contentAlignment = Alignment.Center) {
+                Canvas(Modifier.size(20.dp)) { for (i in 0..2) drawCircle(onAurora, 2.2.dp.toPx(), Offset(size.width / 2, size.height * (0.15f + 0.35f * i))) }
+            }
+        }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
+            TABS.forEachIndexed { i, label ->
+                Box(Modifier.weight(1f).heightIn(min = 44.dp).pressable(role = Role.Tab, label = "$label tab${if (i == page) ", selected" else ""}") { onTab(i) }, contentAlignment = Alignment.Center) {
+                    Caps(label, color = onAurora.copy(alpha = if (i == page) 1f else 0.6f), size = 10.5.sp)
+                }
+            }
+        }
+        // the indicator: four slots, one of them punched, sliding with the pager
+        Canvas(Modifier.fillMaxWidth().height(14.dp).padding(horizontal = 4.dp)) {
+            val w = size.width / TABS.size
+            for (i in TABS.indices) drawCircle(onAurora.copy(alpha = 0.35f), 1.6.dp.toPx(), Offset(w * (i + 0.5f), size.height / 2))
+            drawCircle(onAurora, 4.dp.toPx(), Offset(w * (page + offset + 0.5f), size.height / 2))
+        }
+        Spacer(Modifier.height(10.dp))
+    }
+}
+
+@Composable
+private fun SyncGlyph(sync: SyncState, tint: androidx.compose.ui.graphics.Color, onClick: () -> Unit) {
+    val c = LocalColors.current; val reduce = LocalReduceMotion.current
+    val running = sync is SyncState.Running
+    val angle = if (running && !reduce) rememberInfiniteTransition(label = "spin").animateFloat(0f, 360f, infiniteRepeatable(tween(900, easing = LinearEasing)), label = "a").value else 0f
+    val desc = when (sync) { is SyncState.Running -> "Syncing"; is SyncState.Failed -> "Sync failed. Tap to retry."; else -> "Sync now" }
+    Box(Modifier.size(48.dp).pressable(enabled = !running, label = desc, onClick = onClick), contentAlignment = Alignment.Center) {
+        Canvas(Modifier.size(20.dp).rotate(angle)) {
+            val col = if (sync is SyncState.Failed) c.accent else tint.copy(alpha = if (running) 1f else 0.85f)
+            val s = Stroke(1.8.dp.toPx(), cap = StrokeCap.Round)
+            drawArc(col, -60f, 290f, false, Offset(2.dp.toPx(), 2.dp.toPx()), Size(size.width - 4.dp.toPx(), size.height - 4.dp.toPx()), style = s)
+            val r = (size.width - 4.dp.toPx()) / 2; val a = Math.toRadians(230.0)
+            val ex = size.width / 2 + r * Math.cos(a).toFloat(); val ey = size.height / 2 + r * Math.sin(a).toFloat()
+            val p = androidx.compose.ui.graphics.Path().apply { moveTo(ex - 3.5.dp.toPx(), ey - 0.5.dp.toPx()); lineTo(ex + 1.5.dp.toPx(), ey - 4.dp.toPx()); lineTo(ex + 2.dp.toPx(), ey + 2.dp.toPx()); close() }
+            drawPath(p, col)
+        }
+    }
+}

@@ -1,0 +1,146 @@
+package io.activitytape.widget
+
+import android.content.Context
+import android.content.Intent
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.By
+import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.Until
+import io.activitytape.widget.domain.Ist
+import org.junit.After
+import org.junit.Assert.*
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+
+/**
+ * Drives the real, installed app with UiAutomator over a seeded snapshot (no network involved):
+ * navigation, scrubbing, settings and a frame-time measurement while dragging the tape.
+ */
+@RunWith(AndroidJUnit4::class)
+class AppFlowTest {
+    private val ctx: Context = ApplicationProvider.getApplicationContext()
+    private val device: UiDevice = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+    private val pkg = "io.activitytape.widget"
+    private val today = Ist.today()
+    private lateinit var activity: android.app.Activity
+    private val sandbox by lazy { Sandbox(ctx.app()) }
+
+    @Before fun seed() {
+        device.wakeUp(); device.executeShellCommand("svc power stayon true")
+        sandbox.enter(today); ctx.app().settings.palette = "ember"
+        device.pressHome()
+        activity = InstrumentationRegistry.getInstrumentation().startActivitySync(Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+        assertTrue("app did not come up", device.wait(Until.hasObject(By.pkg(pkg).descStartsWith("Activity tape")), 15_000))
+    }
+
+    @After fun restore() { sandbox.exit(); device.executeShellCommand("svc power stayon false") }
+
+    private fun shot(name: String) {
+        val dir = File(ctx.getExternalFilesDir(null), "shots").apply { mkdirs() }
+        device.takeScreenshot(File(dir, "$name.png"))
+    }
+
+    @Test fun showsSeededNumbersAndNothingInvented() {
+        assertTrue("hero does not announce 14 commits", device.hasObject(By.pkg(pkg).descContains(": 14 commits")))
+        assertTrue(device.hasObject(By.pkg(pkg).textContains("14 COMMITS")))
+        shot("app_tape_light")
+    }
+
+    @Test fun scrubbingMovesTheSelectedDayAndTheCommitList() {
+        val tape = device.findObject(By.pkg(pkg).descStartsWith("Activity tape"))
+        val before = tape.contentDescription
+        val b = tape.visibleBounds
+        device.swipe(b.right - 60, b.centerY(), b.centerX(), b.centerY(), 24)
+        Thread.sleep(500)
+        val after = device.findObject(By.pkg(pkg).descStartsWith("Activity tape")).contentDescription
+        assertNotEquals("selected day did not change", before, after)
+        assertFalse("still showing today's label", device.hasObject(By.pkg(pkg).text("COMMITS TODAY")))
+        shot("app_tape_scrubbed")
+    }
+
+    @Test fun everyTabOpensWithItsOwnContent() {
+        for ((tab, marker) in listOf("RHYTHM" to "EVERY HOUR, EVERY WEEKDAY", "REPOS" to "REPOSITORIES ·", "TRAIL" to "TRAIL ·", "TAPE" to "COMMITS")) {
+            device.findObject(By.pkg(pkg).descStartsWith("$tab tab")).click()
+            assertTrue("$tab content missing", device.wait(Until.hasObject(By.pkg(pkg).textContains(marker)), 4000))
+            shot("app_tab_${tab.lowercase()}")
+        }
+    }
+
+    @Test fun settingsPersistTheme() {
+        device.findObject(By.pkg(pkg).desc("Settings")).click()
+        assertTrue(device.wait(Until.hasObject(By.pkg(pkg).text("Settings")), 4000))
+        device.findObject(By.pkg(pkg).text("DARK")).click()
+        Thread.sleep(600)
+        assertEquals("dark", ctx.app().settings.theme)
+        shot("app_settings_dark")
+        device.pressBack()
+        assertTrue(device.wait(Until.hasObject(By.pkg(pkg).descStartsWith("Activity tape")), 4000))
+        shot("app_tape_dark")
+    }
+
+    @Test fun repositoryCanBeHiddenFromStats() {
+        device.findObject(By.pkg(pkg).descStartsWith("REPOS tab")).click()
+        val row = device.wait(Until.findObject(By.pkg(pkg).descContains("atlas, ")), 4000)
+        assertNotNull("atlas row missing", row)
+        row.click()
+        var hide = device.wait(Until.findObject(By.pkg(pkg).text("HIDE FROM STATS")), 4000)
+        if (hide == null) { device.findObject(By.pkg(pkg).descContains("atlas, "))?.click(); hide = device.wait(Until.findObject(By.pkg(pkg).text("HIDE FROM STATS")), 4000) }
+        assertNotNull("expanded repository did not offer HIDE FROM STATS", hide)
+        hide!!.click()
+        assertTrue(ctx.app().settings.hiddenRepos.contains("fixture/atlas"))
+        val gone = device.wait(Until.gone(By.pkg(pkg).descContains("atlas, ")), 5000)
+        shot("app_repo_hidden")
+        assertTrue("atlas still listed after hiding", gone)
+    }
+
+    private class Frames(val ms: List<Double>) {
+        private fun pct(p: Double) = if (ms.isEmpty()) -1.0 else ms.sorted()[((ms.size - 1) * p).toInt()]
+        val total get() = ms.size
+        val p50 get() = pct(0.5)
+        val p90 get() = pct(0.9)
+        val janky get() = if (ms.isEmpty()) 0 else 100 * ms.count { it > 16.7 } / ms.size
+        override fun toString() = "frames=$total janky=$janky% p50=${"%.1f".format(p50)}ms p90=${"%.1f".format(p90)}ms"
+    }
+
+    /** Collects per-frame durations from the window's own FrameMetrics while [block] drives the UI. */
+    private fun measure(block: () -> Unit): Frames {
+        val ms = java.util.Collections.synchronizedList(ArrayList<Double>())
+        val listener = android.view.Window.OnFrameMetricsAvailableListener { _, fm, _ -> ms += fm.getMetric(android.view.FrameMetrics.TOTAL_DURATION) / 1_000_000.0 }
+        // The activity can be recreated after launch (configuration/theme changes), so ask for the one that is resumed *now*.
+        var win: android.view.Window? = null
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            win = androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry.getInstance()
+                .getActivitiesInStage(androidx.test.runner.lifecycle.Stage.RESUMED).firstOrNull()?.window ?: activity.window
+        }
+        val w0 = win!!
+        val handler = android.os.Handler(android.os.Looper.getMainLooper())
+        InstrumentationRegistry.getInstrumentation().runOnMainSync { w0.addOnFrameMetricsAvailableListener(listener, handler) }
+        try { block(); Thread.sleep(300) } finally { InstrumentationRegistry.getInstrumentation().runOnMainSync { w0.removeOnFrameMetricsAvailableListener(listener) } }
+        return Frames(ArrayList(ms))
+    }
+
+    /**
+     * Dragging across the tape must cost about the same as scrolling the same screen. Absolute numbers depend on the device
+     * (the emulator renders on a host GPU or in software), so the assertion is relative: scrub p50 <= 2x scroll p50 + 8 ms.
+     * Before the hero was made draw-only this ratio was about 2.8x.
+     */
+    @Test fun scrubbingCostsAboutAsMuchAsScrolling() {
+        val b = device.findObject(By.pkg(pkg).descStartsWith("Activity tape")).visibleBounds
+        val w = device.displayWidth; val h = device.displayHeight
+        // warm up so first-use costs (glyph caches, JIT) are not counted
+        device.swipe(b.right - 40, b.centerY(), b.left + 40, b.centerY(), 30); device.swipe(b.left + 40, b.centerY(), b.right - 40, b.centerY(), 30)
+        fun scrubRun() = measure { repeat(6) { i -> val (x0, x1) = if (i % 2 == 0) b.right - 40 to b.left + 40 else b.left + 40 to b.right - 40; device.swipe(x0, b.centerY(), x1, b.centerY(), 40) } }
+        var scrub = scrubRun()
+        if (scrub.total == 0) { Thread.sleep(1500); scrub = scrubRun() } // a cold window can miss its first frames; a second honest attempt, never a pass on zero frames
+        val scroll = measure { repeat(3) { device.swipe(w / 2, (h * 0.75).toInt(), w / 2, (h * 0.3).toInt(), 40); device.swipe(w / 2, (h * 0.3).toInt(), w / 2, (h * 0.75).toInt(), 40) } }
+        val line = "scrub: $scrub | scroll: $scroll"
+        File(ctx.getExternalFilesDir(null), "shots").apply { mkdirs() }.resolve("scrub_perf.txt").writeText(line)
+        println("SCRUB_PERF $line")
+        assertTrue("no frames captured during the drag ($line; screenOn=${device.isScreenOn})", scrub.total > 20)
+        assertTrue("scrubbing is much more expensive than scrolling: $line", scrub.p50 <= scroll.p50 * 2 + 8)
+    }
+}

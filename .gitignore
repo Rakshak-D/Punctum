@@ -9,5 +9,19 @@ APK/
 
 # Generated verified font resources and license notices
 app/src/main/res/font/orbit_*.ttf
-app/src/main/assets/licenses/*-OFL.txt
+app/src/main/assets/licenses/bricolage-OFL.txt
+app/src/main/assets/licenses/manrope-OFL.txt
 APK-v*/
+
+.toolchain/
+.gradle/
+build/
+app/build/
+local.properties
+shots/
+
+# Release signing material never enters the repository
+signing/
+*.jks
+*.keystore
+*.p12

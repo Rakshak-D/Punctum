@@ -1,0 +1,64 @@
+package io.activitytape.widget.domain
+
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+
+/** All day boundaries in Punctum are Indian Standard Time, regardless of the phone's own zone. */
+object Ist {
+    val ZONE: ZoneId = ZoneId.of("Asia/Kolkata")
+    fun day(epochMs: Long): LocalDate = Instant.ofEpochMilli(epochMs).atZone(ZONE).toLocalDate()
+    fun hour(epochMs: Long): Int = Instant.ofEpochMilli(epochMs).atZone(ZONE).hour
+    fun minuteOfDay(epochMs: Long): Int = Instant.ofEpochMilli(epochMs).atZone(ZONE).let { it.hour * 60 + it.minute }
+    fun startOf(day: LocalDate): Long = day.atStartOfDay(ZONE).toInstant().toEpochMilli()
+    fun today(nowMs: Long = System.currentTimeMillis()): LocalDate = day(nowMs)
+}
+
+/** One tape column has 8 tracks; track t covers the IST hours [3t, 3t+3). A day is a byte. */
+const val TRACKS = 8
+fun trackOf(hour: Int): Int = (hour / 3).coerceIn(0, TRACKS - 1)
+
+/**
+ * One authored commit on a repository's default branch, as indexed by GitHub commit search.
+ * It is identified by repository + SHA and bucketed by its author date in IST.
+ */
+data class Commit(val sha: String, val repo: String, val message: String, val url: String, val epochMs: Long) {
+    val day: LocalDate = Ist.day(epochMs)
+    val hour: Int = Ist.hour(epochMs)
+    val shortRepo: String get() = repo.substringAfter('/')
+    val key: String get() = "$repo@$sha"
+}
+
+data class RepoMeta(val fullName: String, val language: String, val description: String, val pushedMs: Long, val stars: Int)
+
+/** -1 means "unknown" (the search API declined or was rate limited); never shown as zero. */
+data class Pulls(val open: Int, val merged30: Int)
+
+data class LearningItem(
+    val kind: String, val title: String, val difficulty: String, val category: String,
+    val url: String, val solvedMs: Long,
+)
+
+data class Learning(val repo: String, val generatedMs: Long, val items: List<LearningItem>)
+
+data class Snapshot(
+    val login: String,
+    val fetchedMs: Long,
+    /** Unique commits, newest first. */
+    val commits: List<Commit>,
+    /** First IST day for which [commits] is considered complete (history is back-filled gradually). */
+    val coverageStart: LocalDate,
+    val pulls: Pulls?,
+    val repos: List<RepoMeta>,
+    val learning: Learning?,
+    /** True when the most recent sync could not page the whole recent window (rate limit / network). */
+    val partial: Boolean,
+) {
+    /** The same snapshot without commits from repositories the user has chosen to hide. */
+    fun without(hidden: Set<String>): Snapshot = if (hidden.isEmpty()) this else copy(commits = commits.filter { it.repo.lowercase() !in hidden })
+
+    companion object {
+        fun empty(login: String, today: LocalDate) =
+            Snapshot(login, 0L, emptyList(), today, null, emptyList(), null, false)
+    }
+}

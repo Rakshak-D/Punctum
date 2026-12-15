@@ -1,0 +1,55 @@
+package io.activitytape.widget
+
+import android.content.Intent
+import android.graphics.Color
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.*
+import io.activitytape.widget.domain.Ist
+import io.activitytape.widget.ui.PunctumRoot
+import io.activitytape.widget.ui.PunctumTheme
+import io.activitytape.widget.work.SyncScheduler
+import java.time.LocalDate
+import java.time.format.DateTimeParseException
+
+class MainActivity : ComponentActivity() {
+    private val vm: MainViewModel by viewModels()
+    private var requested by mutableStateOf<LocalDate?>(null)
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        requested = dayFrom(intent)
+        setContent {
+            val prefs by vm.prefs.collectAsState()
+            val dark = when (prefs.theme) { "dark" -> true; "light" -> false; else -> isSystemInDarkTheme() }
+            SideEffect {
+                enableEdgeToEdge(
+                    statusBarStyle = if (dark) SystemBarStyle.dark(Color.TRANSPARENT) else SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
+                    navigationBarStyle = if (dark) SystemBarStyle.dark(Color.TRANSPARENT) else SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
+                )
+            }
+            PunctumTheme(prefs.palette, dark, prefs.haptics) { PunctumRoot(vm, requested) { requested = null } }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); setIntent(intent); requested = dayFrom(intent) }
+
+    override fun onStart() {
+        super.onStart()
+        vm.refreshToday()
+        val app = app()
+        app.repository.reload()
+        val s = app.repository.current()
+        // Fresh enough? Otherwise refresh quietly; the tape keeps showing the cached data meanwhile.
+        if (s == null || System.currentTimeMillis() - s.fetchedMs > 20 * 60_000L || !s.coverageStart.isBefore(Ist.today())) SyncScheduler.syncNow(this)
+        io.activitytape.widget.widget.PunctumWidget.updateAll(this)
+    }
+
+    private fun dayFrom(i: Intent?): LocalDate? =
+        i?.data?.takeIf { it.scheme == "punctum" && it.host == "day" }?.lastPathSegment?.let { try { LocalDate.parse(it) } catch (_: DateTimeParseException) { null } }
+}

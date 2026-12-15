@@ -1,0 +1,22 @@
+package io.activitytape.widget.widget
+
+import android.graphics.Color
+
+/** The four colours every Punctum surface is built from. */
+data class Hues(val paper: Int, val ink: Int, val accent: Int, val accent2: Int)
+
+data class PaletteDef(val id: String, val name: String, val light: Hues, val dark: Hues)
+
+object Palettes {
+    private fun h(p: String, i: String, a: String, b: String) = Hues(Color.parseColor(p), Color.parseColor(i), Color.parseColor(a), Color.parseColor(b))
+
+    /** Ember doubles as the fallback "wallpaper" palette below Android 12, which has no dynamic colour. */
+    val EMBER = PaletteDef("ember", "Ember", h("#F4EEE3", "#1C1A16", "#E4461F", "#8C5A1E"), h("#181612", "#F1EBDF", "#FF7A4A", "#D9B26A"))
+    val SIGNAL = PaletteDef("signal", "Signal", h("#EEF0F4", "#12151F", "#2F4BFF", "#7A3FE0"), h("#11131A", "#E9ECF5", "#8FA2FF", "#C3A2FF"))
+    val MOSS = PaletteDef("moss", "Moss", h("#EDEFE4", "#17201A", "#2F7A4B", "#9A6A12"), h("#12170F", "#E7EBDD", "#9BD08A", "#E3C26B"))
+    val ORCHID = PaletteDef("orchid", "Orchid", h("#F3ECF1", "#211620", "#A02C86", "#2C6AA0"), h("#18111A", "#F2E8F1", "#E27ACB", "#7AB2E2"))
+    val ALL = listOf(EMBER, SIGNAL, MOSS, ORCHID)
+    const val WALLPAPER = "wallpaper"
+
+    fun fixed(id: String): PaletteDef? = ALL.firstOrNull { it.id == id }
+}

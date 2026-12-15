@@ -1,0 +1,143 @@
+package io.activitytape.widget.ui
+
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
+import androidx.compose.foundation.gestures.horizontalDrag
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import io.activitytape.widget.domain.*
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import kotlin.math.*
+
+private val MONTH = DateTimeFormatter.ofPattern("MMM", Locale.ENGLISH)
+private val LONG = DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.ENGLISH)
+
+/**
+ * The punched tape. One column per day, eight tracks per column (3 hours each).
+ *
+ * Performance contract: the paper-with-holes bitmap is built once per (data, size, colours). Dragging only changes
+ * [liveIndex], which is read exclusively inside the draw phase, so scrubbing never recomposes anything.
+ */
+@Composable
+fun TapeScrubber(
+    activity: Activity,
+    days: Int,
+    selected: LocalDate,
+    onScrub: (LocalDate) -> Unit,
+    onSettle: (LocalDate) -> Unit,
+    modifier: Modifier = Modifier,
+    height: Dp = 156.dp,
+    arrival: Int = 0,
+) {
+    val c = LocalColors.current
+    val measurer = rememberTextMeasurer()
+    val tick = rememberTick()
+    val reduce = LocalReduceMotion.current
+    val cols = min(days, activity.coverageDays).coerceAtLeast(7)
+    val start = activity.today.minusDays((cols - 1).toLong())
+    fun indexOf(d: LocalDate) = (d.toEpochDay() - start.toEpochDay()).toInt().coerceIn(0, cols - 1)
+
+    var liveIndex by remember(cols, activity.today) { mutableIntStateOf(indexOf(selected)) }
+    var scrubbing by remember { mutableStateOf(false) }
+    LaunchedEffect(selected, cols) { if (!scrubbing) liveIndex = indexOf(selected) }
+
+    // Arrival pulse: an expanding ring around the newest hole when fresh commits show up.
+    val pulse = remember { Animatable(1f) }
+    LaunchedEffect(arrival) { if (arrival > 0 && !reduce) { pulse.snapTo(0f); pulse.animateTo(1f, tween(1400, easing = FastOutSlowInEasing)) } }
+
+    val latest = activity.latest
+    val desc = "Activity tape, last $cols days. Selected ${selected.format(LONG)}: ${activity.count(selected)} commits. Swipe sideways to change day."
+
+
+    androidx.compose.foundation.layout.Box(
+        modifier.fillMaxWidth().height(height)
+            .semantics {
+                contentDescription = desc
+                customActions = listOf(
+                    CustomAccessibilityAction("Previous day") { if (selected > start) { onSettle(selected.minusDays(1)); true } else false },
+                    CustomAccessibilityAction("Next day") { if (selected < activity.today) { onSettle(selected.plusDays(1)); true } else false },
+                )
+            }
+            .pointerInput(cols, activity.today) {
+                val side = 20.dp.toPx()
+                fun dayAt(x: Float): Int = (((x - side) / (size.width - 2 * side)) * cols).toInt().coerceIn(0, cols - 1)
+                fun move(x: Float) { val i = dayAt(x); if (i != liveIndex) { liveIndex = i; tick(); onScrub(start.plusDays(i.toLong())) } }
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val slop = awaitHorizontalTouchSlopOrCancellation(down.id) { change, _ -> change.consume() }
+                    if (slop != null) {
+                        scrubbing = true; move(slop.position.x)
+                        horizontalDrag(slop.id) { move(it.position.x); it.consume() }
+                        scrubbing = false; onSettle(start.plusDays(liveIndex.toLong()))
+                    } else {
+                        val up = waitForUpOrCancellation()    // null when a vertical scroll took the gesture
+                        if (up != null) { move(up.position.x); onSettle(start.plusDays(dayAt(up.position.x).toLong())) }
+                    }
+                }
+            }
+            .drawWithCache {
+                val side = 20.dp.toPx(); val top = 14.dp.toPx(); val axis = 26.dp.toPx()
+                val tapeW = size.width - 2 * side; val tapeH = size.height - top - axis
+                val colW = tapeW / cols; val rowH = tapeH / TRACKS; val unit = min(colW, rowH)
+                fun cx(i: Int) = side + colW * (i + 0.5f)
+                fun cy(t: Int) = top + rowH * (t + 0.5f)
+                val labelStyle = Type.caps().copy(color = c.soft, fontSize = 9.sp)
+                val bitmap = paperWithHoles(c.paper) {
+                    for (i in 0 until cols) {
+                        val d = activity.day(start.plusDays(i.toLong()))
+                        for (t in 0 until TRACKS) {
+                            val n = d.perTrack[t]
+                            if (n > 0) punch(Offset(cx(i), cy(t)), holeRadius(unit, n))
+                            else drawCircle(c.ink.copy(alpha = 0.16f), max(0.8.dp.toPx(), unit * 0.07f), Offset(cx(i), cy(t)))
+                        }
+                        punch(Offset(cx(i), top + rowH * 4f), unit * 0.12f)
+                    }
+                    // month ticks
+                    var lastX = -1e9f
+                    for (i in 0 until cols) {
+                        val d = start.plusDays(i.toLong())
+                        if (d.dayOfMonth == 1 || i == 0) {
+                            val x = side + colW * i
+                            val layout = measurer.measure(if (d.dayOfMonth == 1) d.format(MONTH).uppercase() else "${d.dayOfMonth} ${d.format(MONTH).uppercase()}", labelStyle)
+                            if (x - lastX > 56.dp.toPx() && x + layout.size.width < size.width - side - 40.dp.toPx()) { drawText(layout, topLeft = Offset(x, top + tapeH + 8.dp.toPx())); lastX = x }
+                        }
+                    }
+                }
+                val ringStroke = Stroke(1.6.dp.toPx())
+                val newestAt = latest?.let { l -> (l.day.toEpochDay() - start.toEpochDay()).toInt().takeIf { it in 0 until cols }?.let { it to trackOf(l.hour) } }
+                onDrawWithContent {
+                    drawImage(bitmap)
+                    val i = liveIndex
+                    drawRoundRect(c.accent, Offset(side + colW * i + 1.2.dp.toPx(), top - 3.dp.toPx()), Size(colW - 2.4.dp.toPx(), tapeH + 6.dp.toPx()), CornerRadius(colW / 2f), style = ringStroke)
+                    val label = start.plusDays(i.toLong()).let { if (it == activity.today) "TODAY" else "${it.dayOfMonth}" }
+                    val tl = measurer.measure(label, Type.caps().copy(color = c.accent, fontSize = 9.sp))
+                    drawText(tl, topLeft = Offset((cx(i) - tl.size.width / 2f).coerceIn(side, size.width - side - tl.size.width), top + tapeH + 8.dp.toPx()))
+                    newestAt?.let { (ci, t) ->
+                        val p = pulse.value
+                        drawCircle(c.accent, unit * (0.64f + 1.6f * p), Offset(cx(ci), cy(t)), alpha = if (p < 1f) (1f - p) * 0.9f else 0.0f, style = Stroke(1.4.dp.toPx()))
+                        if (latest != null && activity.snapshot.fetchedMs - latest.epochMs < 3 * 3_600_000L) drawCircle(c.accent, unit * 0.64f, Offset(cx(ci), cy(t)), style = Stroke(1.2.dp.toPx()))
+                    }
+                }
+            },
+    ) {}
+}

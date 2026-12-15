@@ -1,0 +1,47 @@
+package io.activitytape.widget.work
+
+import android.content.Context
+import androidx.work.*
+import io.activitytape.widget.app
+import io.activitytape.widget.data.SyncEngine
+import io.activitytape.widget.domain.Ist
+import java.util.concurrent.TimeUnit
+
+object SyncScheduler {
+    private val net = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
+
+    fun ensurePeriodic(c: Context) {
+        val hours = c.app().settings.syncHours
+        val wm = WorkManager.getInstance(c)
+        if (hours <= 0) { wm.cancelUniqueWork("periodic"); return }
+        val req = PeriodicWorkRequestBuilder<SyncWorker>(hours.toLong(), TimeUnit.HOURS, 30, TimeUnit.MINUTES)
+            .setConstraints(net).setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 10, TimeUnit.MINUTES).build()
+        wm.enqueueUniquePeriodicWork("periodic", ExistingPeriodicWorkPolicy.UPDATE, req)
+    }
+
+    /** Foreground or widget-initiated refresh. Replaces nothing that is already running. */
+    fun syncNow(c: Context) {
+        c.app().repository.markQueued()
+        WorkManager.getInstance(c).enqueueUniqueWork("now", ExistingWorkPolicy.KEEP,
+            OneTimeWorkRequestBuilder<SyncWorker>().setConstraints(net).build())
+    }
+
+    /** Follow-up that deepens history one chunk at a time, outside the search rate-limit window. */
+    fun backfillLater(c: Context) {
+        WorkManager.getInstance(c).enqueueUniqueWork("backfill", ExistingWorkPolicy.REPLACE,
+            OneTimeWorkRequestBuilder<SyncWorker>().setInitialDelay(75, TimeUnit.SECONDS).setConstraints(net).build())
+    }
+}
+
+class SyncWorker(context: Context, params: WorkerParameters) : Worker(context, params) {
+    override fun doWork(): Result {
+        val app = applicationContext.app()
+        val before = app.repository.current()
+        val ok = app.repository.syncBlocking { isStopped }
+        if (!ok) return if (runAttemptCount < 3) Result.retry() else Result.failure()
+        val after = app.repository.current()
+        // Keep deepening history only while it is actually progressing.
+        if (SyncEngine.needsBackfill(after, Ist.today()) && after?.coverageStart != before?.coverageStart) SyncScheduler.backfillLater(applicationContext)
+        return Result.success()
+    }
+}

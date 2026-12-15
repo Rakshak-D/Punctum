@@ -1,0 +1,108 @@
+package io.activitytape.widget.ui
+
+import androidx.compose.animation.*
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import io.activitytape.widget.domain.*
+import java.time.Instant
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import kotlin.math.*
+
+private val SheetTop = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+private val SheetBottom = RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp)
+private val AGO = DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH).withZone(Ist.ZONE)
+
+@Composable
+fun ReposPage(activity: Activity?, hiddenCount: Int, onToggle: (String) -> Unit, onShowAll: () -> Unit, bottomInset: Dp) {
+    val c = LocalColors.current
+    var window by rememberSaveable { mutableIntStateOf(30) }
+    var open by rememberSaveable { mutableStateOf<String?>(null) }
+    if (activity == null || (activity.total == 0 && hiddenCount == 0)) { Placeholder("REPOSITORIES", "No repositories yet.", "Once commits are indexed, each repository gets a fingerprint of when it is worked on."); return }
+    val repos = remember(activity, window) { activity.repos(window) }
+    val uri = LocalUriHandler.current
+
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = bottomInset + 28.dp)) {
+        item {
+            Column(Modifier.fillMaxWidth().clip(SheetTop).background(c.paper).padding(horizontal = 24.dp).padding(top = 22.dp, bottom = 14.dp)) {
+                Caps("REPOSITORIES · LAST ${minOf(window, activity.coverageDays)} DAYS")
+                Spacer(Modifier.height(10.dp))
+                Txt(if (repos.isEmpty()) "Nothing in this window." else "${repos.size} ${if (repos.size == 1) "repository" else "repositories"} touched.", Type.headline(30.sp))
+                Spacer(Modifier.height(16.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { for (w in listOf(7, 30, 90)) Choice("${w}D", window == w) { window = w } }
+            }
+        }
+        items(repos, key = { it.repo }) { r ->
+            val expanded = open == r.repo
+            Column(Modifier.fillMaxWidth().pressable(role = androidx.compose.ui.semantics.Role.Button, label = "${r.short}, ${r.count} commits. ${if (expanded) "Collapse" else "Expand"}") { open = if (expanded) null else r.repo }) {
+                TextBlock(top = 14.dp, bottom = 10.dp) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Txt(r.short, Type.title(22.sp), maxLines = 1)
+                            Spacer(Modifier.height(2.dp))
+                            Caps(listOfNotNull(r.language.ifEmpty { null }, "${r.activeDays} active ${if (r.activeDays == 1) "day" else "days"}", "last ${AGO.format(Instant.ofEpochMilli(r.lastMs))}").joinToString(" · "), size = 9.sp)
+                        }
+                        Column(horizontalAlignment = Alignment.End) { Txt(r.count.toString(), Type.value(26.sp)); Caps("${(r.share * 100).roundToInt()}%", size = 9.sp) }
+                    }
+                }
+                Fingerprint(r)
+                AnimatedVisibility(expanded, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+                    TextBlock(top = 12.dp) {
+                        activity.snapshot.commits.filter { it.repo == r.repo }.take(4).forEach { cm ->
+                            Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                                Txt(AGO.format(Instant.ofEpochMilli(cm.epochMs)), Type.data(11.sp), Modifier.width(52.dp), color = c.soft)
+                                Txt(cm.message.ifEmpty { "(no message)" }, Type.body(13.5.sp), Modifier.weight(1f), maxLines = 2)
+                            }
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            PunchButton("GITHUB", filled = false) { uri.openUri("https://github.com/${r.repo}") }
+                            PunchButton("HIDE FROM STATS", filled = false) { open = null; onToggle(r.repo) }
+                        }
+                    }
+                }
+                TextBlock(Modifier.height(10.dp)) {}
+            }
+        }
+        item {
+            Column(Modifier.fillMaxWidth().clip(SheetBottom).background(c.paper).padding(24.dp)) {
+                if (hiddenCount > 0) {
+                    Txt("$hiddenCount ${if (hiddenCount == 1) "repository is" else "repositories are"} hidden from every statistic and from the widget.", Type.data(11.5.sp), color = c.soft)
+                    Spacer(Modifier.height(10.dp)); PunchButton("SHOW ALL", filled = false, onClick = onShowAll)
+                } else Txt("Tap a repository to open it, or to hide it from every statistic and from the widget.", Type.data(11.5.sp), color = c.soft)
+            }
+        }
+    }
+}
+
+/** Eight holes, one per three-hour block: the repository's time-of-day signature. */
+@Composable
+private fun Fingerprint(r: RepoStat) {
+    val c = LocalColors.current
+    val peak = max(1, r.perTrack.max())
+    Box(Modifier.fillMaxWidth().height(34.dp).semantics { contentDescription = "Time of day signature for ${r.short}: ${r.perTrack.joinToString(", ")} commits per three-hour block" }) {
+        PaperLayer(Modifier.matchParentSize(), build = {
+            val ins = Inset.toPx(); val colW = (size.width - 2 * ins) / TRACKS; val unit = min(colW, size.height)
+            for (t in 0 until TRACKS) {
+                val ctr = Offset(ins + colW * (t + 0.5f), size.height / 2); val n = r.perTrack[t]
+                if (n > 0) punch(ctr, unit * (0.12f + 0.36f * sqrt(n / peak.toFloat()))) else drawCircle(c.ink.copy(alpha = 0.16f), 1.dp.toPx(), ctr)
+            }
+        })
+    }
+}
