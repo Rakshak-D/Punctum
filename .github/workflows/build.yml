@@ -1,0 +1,41 @@
+name: Build Android widget
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+      - name: Install Android SDK platform
+        run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+      - name: Check date and statistics logic
+        run: |
+          mkdir -p /tmp/tape-tests
+          javac -d /tmp/tape-tests app/src/main/java/io/activitytape/widget/ActivityMath.java tests/ActivityMathTest.java
+          java -cp /tmp/tape-tests io.activitytape.widget.ActivityMathTest
+      - name: Build signed debug APK
+        run: gradle --no-daemon :app:assembleDebug :app:lintDebug
+      - name: Collect APK
+        run: |
+          mkdir -p out
+          cp app/build/outputs/apk/debug/app-debug.apk out/Activity-Tape.apk
+          cd out
+          sha256sum Activity-Tape.apk > Activity-Tape.apk.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Activity-Tape-APK
+          path: out/
+          if-no-files-found: error
+          retention-days: 14
