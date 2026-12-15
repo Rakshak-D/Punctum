@@ -46,7 +46,6 @@ android {
     sourceSets {
         // Legacy Java sources of the pre-2.0 widget stay on disk until removed from git; they are not compiled.
         main.java.srcDirs = ['src/main/kotlin']
-        main.res.srcDirs = ['src/main/res-v2']
         androidTest.java.srcDirs = ['src/androidTest/kotlin']
         test.java.srcDirs = ['src/test/kotlin']
     }

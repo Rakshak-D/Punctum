@@ -1,10 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
-<color name="orbit_surface">#F6EDE1</color>
-<color name="orbit_ink">#272135</color>
-<color name="orbit_muted">#625B6C</color>
-<color name="orbit_accent">#5041A4</color>
-<color name="orbit_soft">#E9DDF6</color>
-<color name="orbit_onsoft">#3B2865</color>
-<color name="orbit_quiet">#C5B9CC</color>
-<color name="orbit_focus">#A13C36</color>
+    <!-- Ember: the designed palette. Android 12+ replaces these with wallpaper-derived tones (values-v31). -->
+    <color name="pt_paper">#F4EEE3</color>
+    <color name="pt_ink">#1C1A16</color>
+    <color name="pt_ink_soft">#99312D27</color>
+    <color name="pt_accent">#E4461F</color>
+    <color name="pt_window">#F4EEE3</color>
 </resources>

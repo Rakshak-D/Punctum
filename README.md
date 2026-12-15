@@ -159,10 +159,9 @@ app/src/main/kotlin/io/activitytape/widget/
   work/      WorkManager scheduling
   widget/    RemoteViews provider, tape bitmap renderer, commit list service
   ui/        Compose app: pages, tape scrubber, controls
-app/src/main/res-v2/    layouts, fonts, widget metadata, themes
+app/src/main/res/       layouts, fonts, widget metadata, themes
 app/src/test/           unit tests
 app/src/androidTest/    widget render + UiAutomator tests (offline fixtures)
 tools/                  local toolchain, screenshots, verification scripts
 ```
 
-The older Java sources under `app/src/main/java` and `app/src/main/res` are no longer compiled; Gradle points at the directories above.

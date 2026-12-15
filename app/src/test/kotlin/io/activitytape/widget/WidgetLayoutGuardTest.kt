@@ -16,7 +16,7 @@ class WidgetLayoutGuardTest {
         "AdapterViewFlipper", "GridView", "ListView", "StackView", "CheckBox", "RadioButton", "RadioGroup", "Switch",
     )
 
-    private fun layoutDir(): File = listOf("src/main/res-v2/layout", "app/src/main/res-v2/layout").map(::File).first { it.isDirectory }
+    private fun layoutDir(): File = listOf("src/main/res/layout", "app/src/main/res/layout").map(::File).first { it.isDirectory }
 
     @Test fun widgetLayoutsOnlyUseInflatableClasses() {
         val files = layoutDir().listFiles { f -> f.name.startsWith("widget_") && f.name.endsWith(".xml") }!!

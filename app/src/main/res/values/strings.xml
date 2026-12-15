@@ -1,1 +1,5 @@
-<resources><string name="widget_desc">See your GitHub commit activity, browse active days and open your development history.</string></resources>
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Punctum</string>
+    <string name="widget_description">Your GitHub commits as a strip of punched tape. Every commit is a hole; your wallpaper shows through.</string>
+</resources>
