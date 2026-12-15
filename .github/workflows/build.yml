@@ -1,14 +1,23 @@
-name: Build Android widget
+name: Build and verify Punctum
 on:
   push:
-    branches: [main]
+  pull_request:
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  android:
+  build:
+    name: Unit tests, lint, release APK
     runs-on: ubuntu-24.04
     timeout-minutes: 25
+    env:
+      PUNCTUM_KEYSTORE_B64: ${{ secrets.PUNCTUM_KEYSTORE_B64 }}
+      PUNCTUM_KEYSTORE_PASSWORD: ${{ secrets.PUNCTUM_KEYSTORE_PASSWORD }}
+      PUNCTUM_KEY_ALIAS: ${{ secrets.PUNCTUM_KEY_ALIAS }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -18,67 +27,122 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.11.1'
-      - name: Install Android SDK platform
-        run: test -f "$ANDROID_HOME/platforms/android-35/android.jar" && test -x "$ANDROID_HOME/build-tools/35.0.0/aapt2"
-      - name: Check date and statistics logic
+      - name: Restore the release keystore (only when the secret exists)
         run: |
-          mkdir -p /tmp/tape-tests
-          javac -d /tmp/tape-tests app/src/main/java/io/activitytape/widget/ActivityMath.java app/src/main/java/io/activitytape/widget/Journal.java tests/ActivityMathTest.java tests/JournalTest.java
-          java -cp /tmp/tape-tests io.activitytape.widget.ActivityMathTest
-          java -cp /tmp/tape-tests io.activitytape.widget.JournalTest
-      - name: Prepare verified open-source typography
-        run: python3 tools/prepare-fonts.py
-      - name: Build signed debug APK
-        run: gradle --no-daemon :app:assembleDebug :app:lintDebug :app:assembleDebugAndroidTest
-      - name: Collect APK
+          if [ -n "${PUNCTUM_KEYSTORE_B64:-}" ]; then
+            mkdir -p "$RUNNER_TEMP/signing"
+            echo "$PUNCTUM_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/signing/punctum.jks"
+            echo "PUNCTUM_KEYSTORE=$RUNNER_TEMP/signing/punctum.jks" >> "$GITHUB_ENV"
+            echo "Release will be signed with the project key."
+          else
+            echo "::warning::PUNCTUM_KEYSTORE_B64 is not set; the release APK will be unsigned."
+          fi
+      - name: Unit tests, lint and release build
+        run: gradle --no-daemon --console=plain :app:testDebugUnitTest :app:lintDebug :app:assembleRelease
+      - name: Summarise unit tests
+        if: always()
+        run: python3 tools/test-summary.py | tee unit-summary.txt
+      - name: Verify the APK signature and identity
+        run: |
+          set -euo pipefail
+          BT="$ANDROID_HOME/build-tools/35.0.0"
+          APK=app/build/outputs/apk/release/app-release.apk
+          [ -f "$APK" ] || APK=app/build/outputs/apk/release/app-release-unsigned.apk
+          "$BT/aapt2" dump badging "$APK" | grep -E "^package:|application-label:'" | tee apk-identity.txt
+          grep -q "name='io.activitytape.widget'" apk-identity.txt
+          if [ -n "${PUNCTUM_KEYSTORE_B64:-}" ]; then
+            "$BT/apksigner" verify --print-certs "$APK" | tee apk-signature.txt
+          fi
+      - name: Collect the APK
         run: |
           mkdir -p out
-          cp app/build/outputs/apk/debug/app-debug.apk out/Activity-Tape.apk
-          cd out
-          sha256sum Activity-Tape.apk > Activity-Tape.apk.sha256
-      - name: Reserve disk space for Android runtime
+          if [ -f app/build/outputs/apk/release/app-release.apk ]; then cp app/build/outputs/apk/release/app-release.apk out/Punctum.apk
+          else cp app/build/outputs/apk/release/app-release-unsigned.apk out/Punctum-unsigned.apk; fi
+          cp unit-summary.txt apk-identity.txt out/
+          cd out && sha256sum *.apk > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Punctum-APK
+          path: out/
+          if-no-files-found: error
+          retention-days: 30
+      - name: Upload lint and unit-test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Reports-lint-unit
+          path: |
+            app/build/reports/lint-results-debug.html
+            app/build/test-results/testDebugUnitTest/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  emulator:
+    name: Android 14 emulator tests
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+      - name: Reserve disk space for the emulator
         run: |
           set -euo pipefail
           df -h "$HOME"
-          # These are preinstalled, unused toolchains on this disposable CI VM.
-          # Keep Java, Gradle, Android platforms, build-tools and emulator tools.
+          # Preinstalled toolchains this job never uses. Java, Gradle, Android platforms, build-tools and the emulator stay.
           sudo rm -rf -- /usr/share/dotnet /usr/local/lib/ghc /opt/ghc /usr/local/share/boost
-          if [ -n "${ANDROID_HOME:-}" ] && [ -d "$ANDROID_HOME/ndk" ]; then
-            sudo rm -rf -- "$ANDROID_HOME/ndk"
-          fi
+          if [ -n "${ANDROID_HOME:-}" ] && [ -d "$ANDROID_HOME/ndk" ]; then sudo rm -rf -- "$ANDROID_HOME/ndk"; fi
           df -h "$HOME"
           available_kib=$(df -Pk "$HOME" | awk 'NR==2 {print $4}')
-          test "$available_kib" -ge 12582912 || { echo "::error::Less than 12 GiB free before emulator SDK installation"; exit 1; }
+          test "$available_kib" -ge 12582912 || { echo "::error::Less than 12 GiB free before the emulator image is installed"; exit 1; }
       - name: Enable emulator acceleration
         run: |
           test -e /dev/kvm
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Android 14 runtime smoke tests
+      - name: Run the instrumented tests
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
         with:
           api-level: 34
           target: google_apis
           arch: x86_64
+          profile: pixel_7
           pre-emulator-launch-script: |
-            df -h "$HOME/.android/avd"
             available_kib=$(df -Pk "$HOME/.android/avd" | awk 'NR==2 {print $4}')
             test "$available_kib" -ge 9437184 || { echo "::error::Less than 9 GiB free for AVD userdata"; exit 1; }
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
-          script: bash tools/runtime-smoke.sh
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Activity-Tape-APK
-          path: out/
-          if-no-files-found: error
-          retention-days: 14
-      - name: Upload runtime evidence
+          # The script's exit status is Gradle's: any failed or missing instrumented test fails the job.
+          script: bash tools/ci-emulator.sh
+      - name: Summarise instrumented tests
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import glob, xml.etree.ElementTree as ET
+          t=f=e=s=0
+          for p in glob.glob('app/build/outputs/androidTest-results/connected/**/TEST-*.xml', recursive=True):
+              r=ET.parse(p).getroot(); t+=int(r.get('tests',0)); f+=int(r.get('failures',0)); e+=int(r.get('errors',0)); s+=int(r.get('skipped',0))
+          line=f"instrumented: {t} tests, {f} failed, {e} errors, {s} skipped"
+          print(line); open('evidence-summary.txt','w').write(line+"\n")
+          if t == 0: raise SystemExit("no instrumented test results were produced")
+          PY
+      - name: Upload emulator evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: Android-runtime-evidence
-          path: runtime-smoke.log
+          name: Emulator-evidence
+          path: |
+            evidence/
+            evidence-summary.txt
+            instrumented.log
+            app/build/outputs/androidTest-results/
+            app/build/reports/androidTests/
           if-no-files-found: ignore
           retention-days: 14
