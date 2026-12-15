@@ -117,9 +117,8 @@ jobs:
           cores: 4
           ram-size: 4096M
           heap-size: 512M
-          pre-emulator-launch-script: |
-            available_kib=$(df -Pk "$HOME/.android/avd" | awk 'NR==2 {print $4}')
-            test "$available_kib" -ge 9437184 || { echo "::error::Less than 9 GiB free for AVD userdata"; exit 1; }
+          # The action runs each line of this script in its own shell, so the check must be a single self-contained command.
+          pre-emulator-launch-script: test "$(df -Pk "$HOME" | awk 'NR==2 {print $4}')" -ge 9437184 || { echo "::error::Less than 9 GiB free for AVD userdata"; exit 1; }
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
           # The script's exit status is Gradle's: any failed or missing instrumented test fails the job.
