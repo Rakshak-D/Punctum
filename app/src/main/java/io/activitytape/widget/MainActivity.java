@@ -15,14 +15,16 @@ import java.util.*;
 public final class MainActivity extends Activity {
     private static final int PAPER=0xFFE9DFCB, INK=0xFF1B1C1D, MUTED=0xFFBEB5A6, ACCENT=0xFFEBA65F, BLUE=0xFFA9BDE8;
     private EditText login;private LinearLayout content;private TextView status;private int offset=0;
-    private final BroadcastReceiver changed=new BroadcastReceiver(){@Override public void onReceive(Context c,Intent i){render();}};
+    private final SharedPreferences.OnSharedPreferenceChangeListener changed=(prefs,key)->{
+        if(key==null||"snapshot".equals(key)||"error".equals(key)||"loading_until".equals(key)||"login".equals(key))render();
+    };
     private boolean registered;
     private int dp(float n){return (int)(getResources().getDisplayMetrics().density*n+.5f);}
     @Override public void onCreate(Bundle state){super.onCreate(state);readOffset();build();render();RefreshJob.request(this,false);}
     @Override protected void onNewIntent(Intent i){super.onNewIntent(i);setIntent(i);readOffset();render();}
     private void readOffset(){int id=getIntent().getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID,AppWidgetManager.INVALID_APPWIDGET_ID);offset=id==AppWidgetManager.INVALID_APPWIDGET_ID?0:Store.offset(this,id);}
-    @Override protected void onStart(){super.onStart();IntentFilter f=new IntentFilter(Store.CHANGED);if(Build.VERSION.SDK_INT>=33)registerReceiver(changed,f,Context.RECEIVER_NOT_EXPORTED);else registerReceiver(changed,f);registered=true;render();}
-    @Override protected void onStop(){if(registered){unregisterReceiver(changed);registered=false;}super.onStop();}
+    @Override protected void onStart(){super.onStart();Store.prefs(this).registerOnSharedPreferenceChangeListener(changed);registered=true;render();}
+    @Override protected void onStop(){if(registered){Store.prefs(this).unregisterOnSharedPreferenceChangeListener(changed);registered=false;}super.onStop();}
     private TextView text(String s,int size,int color){TextView v=new TextView(this);v.setText(s);v.setTextSize(size);v.setTextColor(color);v.setPadding(0,dp(3),0,dp(3));return v;}
     private Button button(String s,Runnable r){Button b=new Button(this);b.setText(s);b.setAllCaps(false);b.setTextColor(PAPER);b.setOnClickListener(v->r.run());return b;}
     private LinearLayout col(){LinearLayout x=new LinearLayout(this);x.setOrientation(LinearLayout.VERTICAL);return x;}
