@@ -114,6 +114,9 @@ jobs:
           target: google_apis
           arch: x86_64
           profile: pixel_7
+          cores: 4
+          ram-size: 4096M
+          heap-size: 512M
           pre-emulator-launch-script: |
             available_kib=$(df -Pk "$HOME/.android/avd" | awk 'NR==2 {print $4}')
             test "$available_kib" -ge 9437184 || { echo "::error::Less than 9 GiB free for AVD userdata"; exit 1; }
