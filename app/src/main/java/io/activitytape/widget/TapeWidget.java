@@ -5,6 +5,7 @@ import android.appwidget.*;
 import android.content.*;
 import android.graphics.*;
 import android.net.Uri;
+import android.os.Build;
 import android.view.View;
 import android.widget.RemoteViews;
 import java.time.*;
@@ -12,11 +13,13 @@ import java.time.format.DateTimeFormatter;
 import java.util.*;
 
 public final class TapeWidget extends AppWidgetProvider {
-    private static final String PREV="io.activitytape.widget.PREV", NEXT="io.activitytape.widget.NEXT", SYNC="io.activitytape.widget.SYNC";
+    private static final String SYNC="io.activitytape.widget.SYNC";
+    static final String DAY_EXTRA="io.activitytape.widget.SELECTED_DAY";
     static final DateTimeFormatter DATE=DateTimeFormatter.ofPattern("dd MMM, EEE",Locale.ENGLISH);
     static final DateTimeFormatter SHORT_DATE=DateTimeFormatter.ofPattern("dd MMM",Locale.ENGLISH);
     static final DateTimeFormatter TIME=DateTimeFormatter.ofPattern("HH:mm",Locale.ENGLISH).withZone(ActivityMath.IST);
-    static final int MUTABILITY=PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE;
+    static final int PAPER=0xFFF5EBDD,INK=0xFF242238,COBALT=0xFF3046C7,RUST=0xFFB13D30,MUTED=0xFF58566A;
+    private static final int FLAGS=PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE;
     static int[] ids(Context c){return AppWidgetManager.getInstance(c).getAppWidgetIds(new ComponentName(c,TapeWidget.class));}
     @Override public void onEnabled(Context c){RefreshJob.periodic(c);RefreshJob.request(c,false);}
     @Override public void onDisabled(Context c){RefreshJob.stopPeriodic(c);}
@@ -24,106 +27,84 @@ public final class TapeWidget extends AppWidgetProvider {
     @Override public void onUpdate(Context c,AppWidgetManager m,int[] ids){for(int id:ids)render(c,id);RefreshJob.periodic(c);RefreshJob.request(c,false);}
     @Override public void onAppWidgetOptionsChanged(Context c,AppWidgetManager m,int id,android.os.Bundle options){render(c,id);}
     @Override public void onReceive(Context c,Intent intent){
-        String action=intent.getAction();
-        if(PREV.equals(action)||NEXT.equals(action)||SYNC.equals(action)){
+        if(SYNC.equals(intent.getAction())){
             int id=intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID,AppWidgetManager.INVALID_APPWIDGET_ID);
-            boolean found=false;for(int n:ids(c))if(n==id)found=true;if(!found)return;
-            if(SYNC.equals(action)){RefreshJob.request(c,true);return;}
-            int off=Store.offset(c,id)+(PREV.equals(action)?1:-1);Store.offset(c,id,off);render(c,id);return;
+            for(int n:ids(c))if(n==id){RefreshJob.request(c,true);break;}
+            return;
         }
         super.onReceive(c,intent);
     }
-    private static PendingIntent control(Context c,int id,String action){
-        Intent i=new Intent(c,TapeWidget.class).setAction(action).setData(Uri.parse("activitytape://control/"+id+"/"+action)).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID,id);
-        return PendingIntent.getBroadcast(c,id,i,MUTABILITY);
+    private static PendingIntent sync(Context c,int id){
+        Intent i=new Intent(c,TapeWidget.class).setAction(SYNC).setData(Uri.parse("activitytape://sync/"+id)).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID,id);
+        return PendingIntent.getBroadcast(c,id,i,FLAGS);
     }
-    private static PendingIntent detail(Context c,int id){
-        Intent i=new Intent(c,MainActivity.class).setData(Uri.parse("activitytape://details/"+id)).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID,id);
-        return PendingIntent.getActivity(c,id,i,MUTABILITY);
+    private static PendingIntent detail(Context c,int id,boolean collection){
+        Intent i=new Intent(c,MainActivity.class).setAction("io.activitytape.widget.OPEN_DAY")
+            .setData(Uri.parse("activitytape://"+(collection?"daybook/":"detail/")+id))
+            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID,id);
+        // Collection rows need fill-in extras. The mutable intent is explicitly targeted at our own Activity.
+        int flags=collection?PendingIntent.FLAG_UPDATE_CURRENT|(Build.VERSION.SDK_INT>=31?PendingIntent.FLAG_MUTABLE:0):FLAGS;
+        return PendingIntent.getActivity(c,id,i,flags);
     }
     static Intent github(String url){
-        Uri u=Uri.parse(url);
+        if(url==null)return null;Uri u=Uri.parse(url);
         if(!"https".equals(u.getScheme())||!"github.com".equalsIgnoreCase(u.getHost()))return null;
         return new Intent(Intent.ACTION_VIEW,u);
     }
-    private static PendingIntent openCommit(Context c,int id,String url){
-        Intent i=github(url);if(i==null)return detail(c,id);return PendingIntent.getActivity(c,id+100000,i,MUTABILITY);
-    }
     static void renderAll(Context c){for(int id:ids(c))render(c,id);}
-    private static String repoTime(Snapshot.Commit a){return a.repo.substring(a.repo.lastIndexOf('/')+1)+"  /  "+TIME.format(Instant.parse(a.iso));}
-    private static String labelCount(int value){return value<0?"--":Integer.toString(value);}
     static void render(Context c,int id){
         RemoteViews v=new RemoteViews(c.getPackageName(),R.layout.widget_tape);
-        Snapshot s=Store.read(c);int offset=Store.offset(c,id);boolean loading=Store.isLoading(c);
+        Snapshot s=Store.read(c);boolean loading=Store.isLoading(c);String error=Store.error(c);
         LocalDate end=s==null?ActivityMath.today():s.end;
-        LocalDate selected=end.minusDays(offset);
-        String label=(selected.equals(ActivityMath.today())?"Today / ":"")+selected.format(DATE);
-        v.setTextViewText(R.id.date,label);
-        v.setTextViewText(R.id.range_start,end.minusDays(ActivityMath.DAYS-1).format(SHORT_DATE).toUpperCase(Locale.ENGLISH));
-        v.setTextViewText(R.id.range_end,end.format(SHORT_DATE).toUpperCase(Locale.ENGLISH));
-        String error=Store.error(c);
-        String status=loading?"SYNCING":s==null?(error.isEmpty()?"NOT SYNCED":"SYNC FAILED"):
-            !error.isEmpty()?"CACHED / ERROR":s.partial?"PARTIAL DATA":!s.end.equals(ActivityMath.today())?"CACHED "+s.end.format(SHORT_DATE).toUpperCase(Locale.ENGLISH):"SYNC "+TIME.format(Instant.ofEpochMilli(s.fetched));
-        v.setTextViewText(R.id.status,status);v.setViewVisibility(R.id.loading,loading?View.VISIBLE:View.GONE);
-        v.setTextViewText(R.id.refresh,loading?"SYNCING":"↻ SYNC");
-        v.setTextColor(R.id.prev,offset==ActivityMath.DAYS-1?0xFF777589:0xFFF7F1E8);
-        v.setTextColor(R.id.next,offset==0?0xFF777589:0xFFF7F1E8);
-        v.setOnClickPendingIntent(R.id.prev,control(c,id,PREV));v.setOnClickPendingIntent(R.id.next,control(c,id,NEXT));
-        v.setOnClickPendingIntent(R.id.refresh,control(c,id,SYNC));v.setOnClickPendingIntent(R.id.detail,detail(c,id));
-        v.setOnClickPendingIntent(R.id.timeline,detail(c,id));v.setOnClickPendingIntent(R.id.pr,detail(c,id));v.setOnClickPendingIntent(R.id.latest_item,detail(c,id));
-        v.setViewVisibility(R.id.second_item,View.GONE);
+        boolean today=end.equals(ActivityMath.today());
+        v.setTextViewText(R.id.date,today?"TODAY · "+end.format(SHORT_DATE).toUpperCase(Locale.ENGLISH):end.format(DATE).toUpperCase(Locale.ENGLISH));
+        v.setTextViewText(R.id.commit_label,today?"commits today":"commits on cached day");
+        String status=loading?"SYNCING…":s==null?"↻ SYNC":!error.isEmpty()?"↻ RETRY":s.partial?"↻ PARTIAL":!today?"↻ CACHED":"↻ "+TIME.format(Instant.ofEpochMilli(s.fetched));
+        v.setTextViewText(R.id.status,status);
+        v.setViewVisibility(R.id.loading,loading?View.VISIBLE:View.GONE);
+        v.setContentDescription(R.id.status,(loading?"Sync in progress":s==null?"Refresh GitHub activity":!error.isEmpty()?"Sync failed; cached data retained. Tap to retry":s.partial?"Partial data. Tap to refresh":"Refresh GitHub activity; last sync "+TIME.format(Instant.ofEpochMilli(s.fetched))+" IST"));
+        v.setOnClickPendingIntent(R.id.status,sync(c,id));
+        v.setOnClickPendingIntent(R.id.hero,detail(c,id,false));v.setOnClickPendingIntent(R.id.timeline,detail(c,id,false));
+        v.setTextViewText(R.id.range_start,end.minusDays(ActivityMath.DAYS-1).format(SHORT_DATE));
+        v.setTextViewText(R.id.range_end,end.format(SHORT_DATE));
         int[] counts=s==null?null:s.counts();
-        v.setImageViewBitmap(R.id.timeline,chart(counts,offset));
-        if(s!=null){
-            String prefix=s.partial?"~":"";
-            v.setTextViewText(R.id.count,prefix+String.format(Locale.ENGLISH,"%02d",counts[ActivityMath.DAYS-1-offset]));
-            v.setTextViewText(R.id.week,prefix+ActivityMath.sum(counts,7));
-            v.setTextViewText(R.id.month,prefix+ActivityMath.sum(counts,30));
-            v.setTextViewText(R.id.signal_peak,"PEAK "+prefix+peak(counts));
-            v.setTextViewText(R.id.pr,"PR "+labelCount(s.openPr));
-            v.setContentDescription(R.id.pr,s.openPr<0?"Pull requests unavailable":s.openPr+" open pull requests. Tap for details.");
-            List<Snapshot.Commit> day=s.on(selected);
-            if(day.isEmpty()){v.setTextViewText(R.id.latest_repo,"SELECTED DAY");v.setTextViewText(R.id.latest,s.partial?"No indexed commits found":"No indexed commits");}
-            else {
-                Snapshot.Commit a=day.get(0);v.setTextViewText(R.id.latest_repo,repoTime(a));v.setTextViewText(R.id.latest,a.message);
-                v.setOnClickPendingIntent(R.id.latest_item,openCommit(c,id,a.url));
-                android.os.Bundle options=AppWidgetManager.getInstance(c).getAppWidgetOptions(id);
-                int height=options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT,0);
-                if(height>=342&&day.size()>1){
-                    Snapshot.Commit b=day.get(1);v.setViewVisibility(R.id.second_item,View.VISIBLE);
-                    v.setTextViewText(R.id.second_repo,repoTime(b));v.setTextViewText(R.id.second_message,b.message);
-                    Intent link=github(b.url);
-                    v.setOnClickPendingIntent(R.id.second_item,link==null?detail(c,id):PendingIntent.getActivity(c,id+200000,link,MUTABILITY));
-                }
-            }
-            v.setContentDescription(R.id.timeline,"30-day indexed public commit history; selected "+selected+", "+counts[ActivityMath.DAYS-1-offset]+" commits; peak "+peak(counts)+". Tap for details.");
+        v.setImageViewBitmap(R.id.timeline,chart(counts,0));
+        String prefix=s!=null&&s.partial?"~":"";
+        v.setTextViewText(R.id.count,s==null?"—":prefix+counts[ActivityMath.DAYS-1]);
+        v.setTextViewText(R.id.week,"7 days · "+(s==null?"—":prefix+ActivityMath.sum(counts,7)));
+        v.setTextViewText(R.id.month,s==null?"—":prefix+ActivityMath.sum(counts,30));
+        v.setTextViewText(R.id.empty,loading?"Loading activity…":!error.isEmpty()?"Sync unavailable. Tap refresh to retry.":"Tap sync to load public GitHub activity.");
+        v.setOnClickPendingIntent(R.id.empty,sync(c,id));
+        v.setEmptyView(R.id.daybook,R.id.empty);
+        v.setPendingIntentTemplate(R.id.daybook,detail(c,id,true));
+        if(Build.VERSION.SDK_INT>=31){
+            RemoteViews.RemoteCollectionItems.Builder b=new RemoteViews.RemoteCollectionItems.Builder().setHasStableIds(true).setViewTypeCount(1);
+            if(s!=null)for(int pos=0;pos<ActivityMath.DAYS;pos++)b.addItem(Journal.dateAt(s.end,pos).toEpochDay(),DaybookService.row(c,s,pos));
+            v.setRemoteAdapter(R.id.daybook,b.build());
         }else{
-            v.setTextViewText(R.id.count,"--");v.setTextViewText(R.id.week,"--");v.setTextViewText(R.id.month,"--");
-            v.setTextViewText(R.id.latest_repo,loading?"CONNECTING TO GITHUB":"PUBLIC GITHUB ACTIVITY");
-            v.setTextViewText(R.id.latest,loading?"Fetching activity…":error.isEmpty()?"Tap sync to load commits":"Sync unavailable. Open details.");
-            v.setTextViewText(R.id.signal_peak,"PEAK --");v.setTextViewText(R.id.pr,"PR --");
+            Intent adapter=new Intent(c,DaybookService.class).setData(Uri.parse("activitytape://adapter/"+id)).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID,id);
+            v.setRemoteAdapter(R.id.daybook,adapter);
         }
-        AppWidgetManager.getInstance(c).updateAppWidget(id,v);
+        AppWidgetManager manager=AppWidgetManager.getInstance(c);
+        manager.updateAppWidget(id,v);
+        if(Build.VERSION.SDK_INT<31)manager.notifyAppWidgetViewDataChanged(id,R.id.daybook);
     }
     static int peak(int[] counts){int max=0;if(counts!=null)for(int n:counts)max=Math.max(max,n);return max;}
-    // LED-style signal strip; each lit segment represents a sixth of the window peak.
+    // One continuous trace: symmetric activity pulses and one contrasting selected day.
     static Bitmap chart(int[] counts,int offset){
-        final int w=690,h=138,levels=6;Bitmap b=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);
+        final int w=660,h=104;Bitmap b=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);
         Canvas canvas=new Canvas(b);Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
-        final int on=0xFFBDB7FF,selected=0xFFFFC19A,off=0xFF38374A;
-        final float slot=(w-24f)/ActivityMath.DAYS,step=17f;
+        final float slot=w/(float)ActivityMath.DAYS,mid=48f;
         int max=Math.max(1,peak(counts)),sel=ActivityMath.DAYS-1-ActivityMath.clampOffset(offset);
+        p.setStrokeWidth(1.5f);p.setColor(0xFFCCBEAE);canvas.drawLine(0,mid,w,mid,p);
         for(int i=0;i<ActivityMath.DAYS;i++){
-            float x=12f+(i+.5f)*slot;
-            int value=counts==null?0:counts[i];
-            int lit=value==0?0:Math.min(levels,Math.max(1,(int)Math.ceil(levels*(double)value/max)));
-            if(i==sel){p.setColor(0x345F527B);canvas.drawRoundRect(x-slot/2+1,1,x+slot/2-1,124,5,5,p);}
-            for(int j=0;j<levels;j++){
-                float y=113f-j*step;
-                p.setColor(j<lit?(i==sel?selected:on):off);
-                canvas.drawRoundRect(x-6.5f,y-12,x+6.5f,y,3,3,p);
-            }
-            if(i==sel){p.setColor(selected);canvas.drawCircle(x,130,4,p);}
+            float x=(i+.5f)*slot;int n=counts==null?0:counts[i];
+            // Square-root scaling makes quieter days visible while preserving relative ordering.
+            float half=n==0?2.5f:(float)(5+32*Math.sqrt(n/(double)max));
+            p.setColor(i==sel?RUST:n==0?0xFFB5A99A:COBALT);
+            canvas.drawRoundRect(x-4,mid-half,x+4,mid+half,4,4,p);
+            if(i==sel){p.setStrokeWidth(2);canvas.drawLine(x,mid+half+3,x,92,p);canvas.drawCircle(x,96,3.5f,p);}
         }
         return b;
     }

@@ -2,6 +2,8 @@ package io.activitytape.widget;
 
 import android.animation.ValueAnimator;
 import android.app.Activity;
+import android.app.AlertDialog;
+import android.app.DatePickerDialog;
 import android.appwidget.AppWidgetManager;
 import android.content.*;
 import android.content.res.ColorStateList;
@@ -17,114 +19,179 @@ import java.time.*;
 import java.util.*;
 
 public final class MainActivity extends Activity {
-    private static final int INK=0xFF171722,SURFACE=0xFF242434,CONTROL=0xFF2B2A3A,LINE=0xFF3B394D;
-    private static final int PAPER=0xFFF7F1E8,MUTED=0xFFB8B6C8,LAVENDER=0xFFBDB7FF,PEACH=0xFFFFC19A;
-    private EditText login;
-    private LinearLayout content,settingsPanel;
+    private static final int PAPER=TapeWidget.PAPER,INK=TapeWidget.INK,BLUE=TapeWidget.COBALT,RUST=TapeWidget.RUST,MUTED=TapeWidget.MUTED,LINE=0xFFD5C9B8;
+    private LinearLayout content;
     private TextView status;
     private int offset=0;
     private boolean registered;
     private final SharedPreferences.OnSharedPreferenceChangeListener changed=(prefs,key)->{
-        if(key==null||"snapshot".equals(key)||"error".equals(key)||"loading_until".equals(key)||"login".equals(key))render(false);
+        if(key==null||"snapshot".equals(key)||"error".equals(key)||"loading_until".equals(key)||"login".equals(key))render(0);
     };
     private int dp(float n){return (int)(getResources().getDisplayMetrics().density*n+.5f);}
-    @Override public void onCreate(Bundle state){super.onCreate(state);readOffset();build();render(false);RefreshJob.request(this,false);}
-    @Override protected void onNewIntent(Intent i){super.onNewIntent(i);setIntent(i);readOffset();render(false);}
-    private void readOffset(){int id=getIntent().getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID,AppWidgetManager.INVALID_APPWIDGET_ID);offset=id==AppWidgetManager.INVALID_APPWIDGET_ID?0:Store.offset(this,id);}
-    @Override protected void onStart(){super.onStart();Store.prefs(this).registerOnSharedPreferenceChangeListener(changed);registered=true;render(false);}
+    @Override public void onCreate(Bundle state){super.onCreate(state);readOffset();if(state!=null)offset=ActivityMath.clampOffset(state.getInt("offset",offset));build();render(0);RefreshJob.request(this,false);}
+    @Override protected void onSaveInstanceState(Bundle state){state.putInt("offset",offset);super.onSaveInstanceState(state);}
+    @Override protected void onNewIntent(Intent i){super.onNewIntent(i);setIntent(i);readOffset();render(0);}
+    private void readOffset(){
+        offset=0;Snapshot s=Store.read(this);if(s==null)return;
+        String date=getIntent().getStringExtra(TapeWidget.DAY_EXTRA);
+        if(date!=null)try{offset=Journal.offset(s.end,LocalDate.parse(date));}catch(DateTimeException ignored){}
+    }
+    @Override protected void onStart(){super.onStart();Store.prefs(this).registerOnSharedPreferenceChangeListener(changed);registered=true;render(0);}
     @Override protected void onStop(){if(registered){Store.prefs(this).unregisterOnSharedPreferenceChangeListener(changed);registered=false;}super.onStop();}
-    private void select(int day){int next=ActivityMath.clampOffset(day);if(next!=offset){offset=next;render(true);}}
+    private void select(int next,View source){
+        next=ActivityMath.clampOffset(next);if(next==offset)return;int direction=next>offset?1:-1;offset=next;
+        if(source!=null)source.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+        render(direction);
+    }
     private TextView text(String s,int size,int color){
         TextView v=new TextView(this);v.setText(s);v.setTextSize(size);v.setTextColor(color);v.setIncludeFontPadding(false);v.setLineSpacing(dp(3),1f);return v;
     }
     private TextView medium(String s,int size,int color){TextView v=text(s,size,color);v.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));return v;}
-    private TextView numeral(String s,int size,int color){TextView v=text(s,size,color);v.setTypeface(Typeface.create("sans-serif-condensed",Typeface.BOLD));return v;}
+    private TextView number(String s,int size,int color){TextView v=text(s,size,color);v.setTypeface(Typeface.create("sans-serif-condensed",Typeface.BOLD));return v;}
     private GradientDrawable shape(int color,int radius){GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(radius));return d;}
-    private RippleDrawable ripple(int color,int radius){return new RippleDrawable(ColorStateList.valueOf(0x33FFFFFF),shape(color,radius),shape(0xFFFFFFFF,radius));}
-    private Button button(String s,boolean primary,Runnable action){
-        Button b=new Button(this);b.setText(s);b.setAllCaps(false);b.setTextColor(primary?INK:PAPER);b.setTextSize(14);
-        b.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));b.setBackgroundTintList(null);
-        b.setBackground(ripple(primary?LAVENDER:CONTROL,14));b.setMinHeight(dp(48));b.setMinimumHeight(dp(48));b.setMinWidth(0);b.setMinimumWidth(0);
-        b.setPadding(dp(10),dp(9),dp(10),dp(9));b.setOnClickListener(v->action.run());return b;
-    }
+    private RippleDrawable ripple(){return new RippleDrawable(ColorStateList.valueOf(0x223046C7),null,shape(0xFFFFFFFF,12));}
     private LinearLayout col(){LinearLayout x=new LinearLayout(this);x.setOrientation(LinearLayout.VERTICAL);return x;}
     private LinearLayout row(){LinearLayout x=new LinearLayout(this);x.setOrientation(LinearLayout.HORIZONTAL);x.setGravity(Gravity.CENTER_VERTICAL);return x;}
     private void add(LinearLayout parent,View child,int top){LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.topMargin=dp(top);parent.addView(child,lp);}
     private void weighted(LinearLayout parent,View v,float weight,int left){LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,weight);lp.leftMargin=dp(left);parent.addView(v,lp);}
-    private void separator(LinearLayout parent,int top){View line=new View(this);line.setBackgroundColor(LINE);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,dp(1));lp.topMargin=dp(top);parent.addView(line,lp);}
-    private void section(LinearLayout parent,String s){TextView t=medium(s,14,MUTED);t.setLetterSpacing(.065f);if(Build.VERSION.SDK_INT>=28)t.setAccessibilityHeading(true);add(parent,t,24);}
-    private LinearLayout panel(){LinearLayout x=col();x.setBackground(shape(SURFACE,22));x.setPadding(dp(16),dp(16),dp(16),dp(16));return x;}
-    private void build(){
-        ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.setBackgroundColor(INK);scroll.setClipToPadding(false);
-        LinearLayout body=col();body.setPadding(dp(20),dp(20),dp(20),dp(32));scroll.addView(body);
-        if(Build.VERSION.SDK_INT>=30)scroll.setOnApplyWindowInsetsListener((v,insets)->{android.graphics.Insets bars=insets.getInsets(WindowInsets.Type.systemBars());v.setPadding(bars.left,bars.top,bars.right,bars.bottom);return insets;});
-        LinearLayout header=row();LinearLayout wordmark=col();wordmark.addView(medium("Activity",30,PAPER));add(wordmark,text("Public GitHub / IST",13,MUTED),5);weighted(header,wordmark,1,0);
-        Button settings=button("Account",false,()->settingsPanel.setVisibility(settingsPanel.getVisibility()==View.VISIBLE?View.GONE:View.VISIBLE));header.addView(settings,new LinearLayout.LayoutParams(dp(96),dp(48)));body.addView(header);
-        settingsPanel=panel();settingsPanel.addView(medium("GitHub username",14,PAPER));login=new EditText(this);login.setSingleLine(true);login.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);login.setText(Store.login(this));login.setTextColor(PAPER);login.setHintTextColor(MUTED);login.setHint("GitHub username");login.setTextSize(17);add(settingsPanel,login,8);
-        add(settingsPanel,button("Save & sync",true,()->{String name=login.getText().toString().trim();if(!ActivityMath.validLogin(name)){login.setError("Enter a valid GitHub username");return;}Store.setLogin(this,name);offset=0;TapeWidget.renderAll(this);settingsPanel.setVisibility(View.GONE);render(false);RefreshJob.request(this,true);}),10);
-        add(settingsPanel,text("Public data only. No token or sign-in required.",12,MUTED),10);
-        add(body,settingsPanel,14);settingsPanel.setVisibility(View.GONE);
-        status=text("Not synced",12,MUTED);add(body,status,12);
-        LinearLayout tools=row();weighted(tools,button("↻  Sync now",true,()->RefreshJob.request(this,true)),1,0);weighted(tools,button("+  Add widget",false,this::pin),1,8);add(body,tools,12);
-        content=col();add(body,content,18);setContentView(scroll);
+    private void line(LinearLayout parent,int top){View rule=new View(this);rule.setBackgroundColor(LINE);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,dp(1));lp.topMargin=dp(top);parent.addView(rule,lp);}
+    private TextView action(String label,String description,Runnable click){
+        TextView t=medium(label,14,BLUE);t.setGravity(Gravity.CENTER_VERTICAL|Gravity.CENTER_HORIZONTAL);
+        t.setPadding(dp(12),dp(6),dp(12),dp(6));t.setMinHeight(dp(48));t.setMinWidth(dp(48));t.setContentDescription(description);t.setBackground(ripple());t.setOnClickListener(v->click.run());return t;
     }
-    private void pin(){AppWidgetManager m=AppWidgetManager.getInstance(this);if(m.isRequestPinAppWidgetSupported())m.requestPinAppWidget(new ComponentName(this,TapeWidget.class),null,null);else Toast.makeText(this,"Long-press your home screen, open Widgets, and add Activity Tape.",Toast.LENGTH_LONG).show();}
+    private void section(LinearLayout parent,String title){
+        line(parent,24);TextView t=medium(title,12,MUTED);t.setLetterSpacing(.09f);if(Build.VERSION.SDK_INT>=28)t.setAccessibilityHeading(true);add(parent,t,15);
+    }
+    private void build(){
+        ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.setBackgroundColor(PAPER);scroll.setClipToPadding(false);
+        LinearLayout body=col();body.setPadding(dp(22),dp(12),dp(22),dp(36));scroll.addView(body);
+        if(Build.VERSION.SDK_INT>=30)scroll.setOnApplyWindowInsetsListener((v,insets)->{android.graphics.Insets bars=insets.getInsets(WindowInsets.Type.systemBars());v.setPadding(bars.left,bars.top,bars.right,bars.bottom);return insets;});
+        LinearLayout header=row();TextView label=medium("ACTIVITY / IST",13,INK);label.setLetterSpacing(.08f);weighted(header,label,1,0);
+        TextView menu=action("•••","More options",()->{});menu.setTextSize(21);menu.setOnClickListener(v->options(menu));header.addView(menu,new LinearLayout.LayoutParams(dp(48),dp(48)));body.addView(header);
+        status=action("↻  Sync","Refresh GitHub activity",()->RefreshJob.request(this,true));status.setTextSize(12);status.setGravity(Gravity.CENTER_VERTICAL|Gravity.START);status.setPadding(0,dp(4),dp(4),dp(4));add(body,status,0);
+        content=col();add(body,content,8);setContentView(scroll);
+    }
+    private void options(View anchor){
+        PopupMenu menu=new PopupMenu(this,anchor);
+        menu.getMenu().add("Change GitHub account").setOnMenuItemClickListener(i->{account();return true;});
+        menu.getMenu().add("Add home-screen widget").setOnMenuItemClickListener(i->{pin();return true;});
+        menu.getMenu().add("Latest day").setOnMenuItemClickListener(i->{select(0,anchor);return true;});
+        menu.getMenu().add("Choose date").setOnMenuItemClickListener(i->{chooseDate();return true;});
+        menu.getMenu().add("Refresh activity").setOnMenuItemClickListener(i->{RefreshJob.request(this,true);return true;});
+        menu.show();
+    }
+    private void account(){
+        EditText login=new EditText(this);login.setSingleLine(true);login.setText(Store.login(this));login.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);login.setSelectAllOnFocus(true);
+        LinearLayout wrap=col();wrap.setPadding(dp(24),dp(10),dp(24),dp(4));wrap.addView(login,new LinearLayout.LayoutParams(-1,-2));
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Public GitHub account").setMessage("Read-only activity. No token or sign-in required.").setView(wrap).setNegativeButton("Cancel",null).setPositiveButton("Save",null).create();
+        dialog.setOnShowListener(v->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(b->{String name=login.getText().toString().trim();if(!ActivityMath.validLogin(name)){login.setError("Enter a valid GitHub username");return;}offset=0;Store.setLogin(this,name);TapeWidget.renderAll(this);dialog.dismiss();render(0);RefreshJob.request(this,true);}));
+        dialog.show();
+    }
+    private void pin(){AppWidgetManager m=AppWidgetManager.getInstance(this);if(m.isRequestPinAppWidgetSupported())m.requestPinAppWidget(new ComponentName(this,TapeWidget.class),null,null);else Toast.makeText(this,"Long-press the home screen, open Widgets, and add Activity Tape.",Toast.LENGTH_LONG).show();}
     private void open(String url){Intent i=TapeWidget.github(url);if(i!=null)try{startActivity(i);}catch(ActivityNotFoundException e){Toast.makeText(this,"No browser found",Toast.LENGTH_SHORT).show();}}
     private String num(int n){return n<0?"—":Integer.toString(n);}
-    private LinearLayout metric(String number,String label,int color){
-        LinearLayout col=col();col.addView(numeral(number,28,color));add(col,text(label,12,MUTED),5);return col;
+    private void chooseDate(){
+        Snapshot s=Store.read(this);if(s==null)return;LocalDate d=Journal.dateAt(s.end,offset);
+        DatePickerDialog dialog=new DatePickerDialog(this,(picker,y,m,day)->select(Journal.offset(s.end,LocalDate.of(y,m+1,day)),picker),d.getYear(),d.getMonthValue()-1,d.getDayOfMonth());
+        ZoneId zone=ZoneId.systemDefault();dialog.getDatePicker().setMinDate(s.end.minusDays(ActivityMath.DAYS-1).atStartOfDay(zone).toInstant().toEpochMilli());
+        dialog.getDatePicker().setMaxDate(s.end.atStartOfDay(zone).toInstant().toEpochMilli());dialog.show();
     }
-    private void render(boolean animate){
+    private void swipeDate(View hero){
+        final float[] start=new float[2];final boolean[] horizontal={false};final int slop=ViewConfiguration.get(this).getScaledTouchSlop();
+        hero.setOnClickListener(v->chooseDate());
+        hero.setOnTouchListener((v,e)->{
+            switch(e.getActionMasked()){
+                case MotionEvent.ACTION_DOWN:start[0]=e.getX();start[1]=e.getY();horizontal[0]=false;return true;
+                case MotionEvent.ACTION_MOVE:
+                    float dx=e.getX()-start[0],dy=e.getY()-start[1];
+                    if(!horizontal[0]&&Math.abs(dx)>slop&&Math.abs(dx)>Math.abs(dy)*1.25f){horizontal[0]=true;v.getParent().requestDisallowInterceptTouchEvent(true);}
+                    return true;
+                case MotionEvent.ACTION_UP:
+                    v.getParent().requestDisallowInterceptTouchEvent(false);
+                    float delta=e.getX()-start[0];
+                    if(horizontal[0]&&Math.abs(delta)>=dp(36))select(Journal.swipe(offset,delta),v);
+                    else if(!horizontal[0]&&Math.abs(e.getY()-start[1])<=slop)v.performClick();
+                    return true;
+                case MotionEvent.ACTION_CANCEL:v.getParent().requestDisallowInterceptTouchEvent(false);return true;
+                default:return true;
+            }
+        });
+    }
+    private void scrub(ImageView graph,int[] counts){
+        final float[] down=new float[2];final boolean[] dragging={false};final int[] preview={offset};final int slop=ViewConfiguration.get(this).getScaledTouchSlop();
+        graph.setOnClickListener(v->chooseDate());
+        graph.setOnTouchListener((v,e)->{
+            switch(e.getActionMasked()){
+                case MotionEvent.ACTION_DOWN:down[0]=e.getX();down[1]=e.getY();dragging[0]=false;preview[0]=offset;return true;
+                case MotionEvent.ACTION_MOVE:
+                    float dx=e.getX()-down[0],dy=e.getY()-down[1];
+                    if(!dragging[0]&&Math.abs(dx)>slop&&Math.abs(dx)>Math.abs(dy)*1.25f){dragging[0]=true;v.getParent().requestDisallowInterceptTouchEvent(true);}
+                    if(dragging[0]){int at=Journal.offsetAt(e.getX(),v.getWidth());if(at!=preview[0]){preview[0]=at;graph.setImageBitmap(TapeWidget.chart(counts,at));}}
+                    return true;
+                case MotionEvent.ACTION_UP:
+                    v.getParent().requestDisallowInterceptTouchEvent(false);
+                    if(dragging[0]||Math.abs(e.getY()-down[1])<=slop){int at=Journal.offsetAt(e.getX(),v.getWidth());if(at!=offset)select(at,v);else graph.setImageBitmap(TapeWidget.chart(counts,offset));}
+                    return true;
+                case MotionEvent.ACTION_CANCEL:v.getParent().requestDisallowInterceptTouchEvent(false);graph.setImageBitmap(TapeWidget.chart(counts,offset));return true;
+                default:return true;
+            }
+        });
+    }
+    private LinearLayout metric(String n,String label,int color){
+        LinearLayout x=col();x.addView(number(n,33,color));add(x,text(label,13,MUTED),5);return x;
+    }
+    private void render(int direction){
         if(content==null)return;Snapshot s=Store.read(this);String err=Store.error(this);
-        status.setText(Store.isLoading(this)?"Syncing public GitHub activity…":(s==null?"Not synced":"Last sync  "+TapeWidget.DATE.format(Instant.ofEpochMilli(s.fetched).atZone(ActivityMath.IST))+" · "+TapeWidget.TIME.format(Instant.ofEpochMilli(s.fetched))+" IST")+(err.isEmpty()?"":"\n"+err+". Cached data is retained."));
-        status.setTextColor(!err.isEmpty()?PEACH:MUTED);content.removeAllViews();
-        if(s==null){LinearLayout empty=panel();empty.addView(numeral("—",54,PAPER));add(empty,medium("Your activity starts here",21,PAPER),10);add(empty,text("Sync to load real public GitHub commits. Your data stays on this device.",14,MUTED),8);content.addView(empty);return;}
-        LocalDate day=s.end.minusDays(offset);int[] a=s.counts();String prefix=s.partial?"~":"";
-        LinearLayout hero=panel();
-        LinearLayout dateRow=row();TextView date=medium(day.equals(ActivityMath.today())?"Today · "+day.format(TapeWidget.SHORT_DATE):day.format(TapeWidget.DATE),15,PAPER);weighted(dateRow,date,1,0);
-        TextView indexed=text(s.partial?"PARTIAL":"PUBLIC",10,s.partial?PEACH:MUTED);dateRow.addView(indexed);hero.addView(dateRow);
-        LinearLayout numbers=row();LinearLayout daily=col();daily.addView(numeral(prefix+a[ActivityMath.DAYS-1-offset],62,PAPER));add(daily,medium("COMMITS",11,MUTED),3);weighted(numbers,daily,1.25f,0);
-        LinearLayout totals=col();totals.addView(metric(prefix+ActivityMath.sum(a,7),"7 days",LAVENDER));add(totals,metric(prefix+ActivityMath.sum(a,30),"30 days",PEACH),8);weighted(numbers,totals,1,12);add(hero,numbers,15);
-        separator(hero,16);
-        LinearLayout sig=row();weighted(sig,medium("30-DAY SIGNAL",11,MUTED),1,0);sig.addView(text("Peak "+prefix+TapeWidget.peak(a),11,MUTED));add(hero,sig,14);
-        ImageView graph=new ImageView(this);graph.setImageBitmap(TapeWidget.chart(a,offset));graph.setContentDescription("30-day activity signal. Select a date with the buttons or tap its column.");graph.setScaleType(ImageView.ScaleType.FIT_XY);LinearLayout.LayoutParams glp=new LinearLayout.LayoutParams(-1,dp(76));glp.topMargin=dp(8);hero.addView(graph,glp);
-        graph.setOnTouchListener((v,e)->{if(e.getAction()==MotionEvent.ACTION_UP){double x=e.getX()*690.0/Math.max(1,v.getWidth());int i=Math.max(0,Math.min(ActivityMath.DAYS-1,(int)((x-12)/((690.0-24)/ActivityMath.DAYS))));v.performClick();select(ActivityMath.DAYS-1-i);}return true;});
-        LinearLayout range=row();weighted(range,text(s.end.minusDays(ActivityMath.DAYS-1).format(TapeWidget.SHORT_DATE),11,MUTED),1,0);range.addView(text(s.end.format(TapeWidget.SHORT_DATE),11,MUTED));add(hero,range,5);
-        LinearLayout nav=row();Button previous=button("‹",false,()->select(offset+1));previous.setContentDescription("Previous day");previous.setEnabled(offset<ActivityMath.DAYS-1);previous.setAlpha(previous.isEnabled()?1f:.45f);
-        Button latest=button("Latest day",false,()->select(0));Button next=button("›",false,()->select(offset-1));next.setContentDescription("Next day");next.setEnabled(offset>0);next.setAlpha(next.isEnabled()?1f:.45f);
-        weighted(nav,previous,1,0);weighted(nav,latest,2.4f,6);weighted(nav,next,1,6);add(hero,nav,14);
-        if(s.partial)add(hero,text("Search results are partial; counts may be incomplete.",12,PEACH),10);
-        if(!s.end.equals(ActivityMath.today()))add(hero,text("Cached window ends "+s.end+". Sync for today's activity.",12,PEACH),10);
-        content.addView(hero);
-        if(animate&&ValueAnimator.areAnimatorsEnabled()){graph.setAlpha(.3f);graph.animate().alpha(1f).setDuration(180).start();daily.setAlpha(.55f);daily.animate().alpha(1f).setDuration(160).start();}
-        List<Snapshot.Commit> dayCommits=s.on(day);
-        section(content,"COMMITS ON SELECTED DAY");
-        if(dayCommits.isEmpty())add(content,text("No indexed public commits found.",15,MUTED),13);
-        for(Snapshot.Commit c:dayCommits){
-            LinearLayout item=col();item.setPadding(dp(4),dp(13),dp(4),dp(13));item.setMinimumHeight(dp(56));item.setBackground(ripple(INK,12));
-            LinearLayout meta=row();String name=c.repo.substring(c.repo.lastIndexOf('/')+1);
-            TextView repoName=medium(name,13,PEACH);weighted(meta,repoName,1,0);meta.addView(text(TapeWidget.TIME.format(Instant.parse(c.iso))+"  ↗",12,MUTED));item.addView(meta);add(item,text(c.message,15,PAPER),7);item.setOnClickListener(v->open(c.url));add(content,item,2);separator(content,0);
+        status.setText(Store.isLoading(this)?"Syncing…":(s==null?"↻  Sync public activity":"↻  Synced "+TapeWidget.TIME.format(Instant.ofEpochMilli(s.fetched))+" IST")+(err.isEmpty()?"":" · Retry"));
+        status.setContentDescription((err.isEmpty()?"":err+". Cached data retained. ")+status.getText()+". Tap to refresh.");
+        status.setTextColor(err.isEmpty()?BLUE:RUST);content.removeAllViews();
+        if(s==null){add(content,number("—",82,INK),12);add(content,medium("No activity loaded",24,INK),8);add(content,text("Tap sync to load real public GitHub data.",15,MUTED),12);add(content,action("Add home-screen widget ↗","Add home-screen widget",this::pin),20);return;}
+        LocalDate day=Journal.dateAt(s.end,offset);int[] counts=s.counts();String prefix=s.partial?"~":"";
+        LinearLayout dateRow=row();TextView date=medium(day.equals(ActivityMath.today())?"Today, "+day.format(TapeWidget.SHORT_DATE):day.format(TapeWidget.DATE),18,INK);
+        date.setMinHeight(dp(48));date.setGravity(Gravity.CENTER_VERTICAL);date.setContentDescription("Selected date "+day+". Tap to choose date.");date.setOnClickListener(v->chooseDate());weighted(dateRow,date,1,0);dateRow.addView(text("↓",16,BLUE));content.addView(dateRow);
+        LinearLayout hero=row();hero.setPadding(0,dp(4),0,dp(7));
+        LinearLayout daily=col();TextView dailyNumber=number(prefix+counts[ActivityMath.DAYS-1-offset],86,INK);dailyNumber.setSingleLine(true);
+        dailyNumber.setAutoSizeTextTypeUniformWithConfiguration(34,86,1,android.util.TypedValue.COMPLEX_UNIT_SP);
+        daily.addView(dailyNumber,new LinearLayout.LayoutParams(-1,dp(98)));add(daily,medium("commits",19,INK),0);
+        add(daily,text("7 days · "+prefix+ActivityMath.sum(counts,7),14,MUTED),8);weighted(hero,daily,1,0);
+        LinearLayout stamp=col();stamp.setGravity(Gravity.CENTER);stamp.setBackground(shape(BLUE,100));TextView month=number(prefix+ActivityMath.sum(counts,30),32,0xFFFFF7EA);month.setGravity(Gravity.CENTER);month.setSingleLine(true);month.setAutoSizeTextTypeUniformWithConfiguration(16,32,1,android.util.TypedValue.COMPLEX_UNIT_SP);
+        stamp.addView(month,new LinearLayout.LayoutParams(-1,dp(39)));TextView caption=medium("30 DAYS",10,0xFFFFF7EA);caption.setLetterSpacing(.12f);stamp.addView(caption);
+        LinearLayout.LayoutParams stampLp=new LinearLayout.LayoutParams(dp(104),dp(104));stampLp.leftMargin=dp(12);hero.addView(stamp,stampLp);content.addView(hero);swipeDate(hero);
+        ImageView graph=new ImageView(this);graph.setImageBitmap(TapeWidget.chart(counts,offset));graph.setContentDescription("30-day activity trace. Drag to scrub dates, or activate to open the date picker. Selected day "+day+".");graph.setScaleType(ImageView.ScaleType.FIT_XY);
+        LinearLayout.LayoutParams graphLp=new LinearLayout.LayoutParams(-1,dp(74));graphLp.topMargin=dp(14);content.addView(graph,graphLp);scrub(graph,counts);
+        LinearLayout range=row();weighted(range,text(s.end.minusDays(ActivityMath.DAYS-1).format(TapeWidget.SHORT_DATE),11,MUTED),1,0);range.addView(text(s.end.format(TapeWidget.SHORT_DATE),11,MUTED));add(content,range,0);
+        add(content,text("Swipe the count to change day · drag the trace to scrub",12,MUTED),9);
+        if(s.partial)add(content,text("Partial search results; counts may be incomplete.",13,RUST),9);
+        if(!s.end.equals(ActivityMath.today()))add(content,text("Cached window ends "+s.end+". Sync for today.",13,RUST),8);
+        if(!err.isEmpty())add(content,text(err+". Cached data retained.",13,RUST),8);
+        if(direction!=0&&ValueAnimator.areAnimatorsEnabled()){daily.setTranslationX(dp(22)*direction);daily.setAlpha(.5f);daily.animate().translationX(0).alpha(1f).setDuration(230).setInterpolator(new android.view.animation.DecelerateInterpolator()).start();graph.setAlpha(.55f);graph.animate().alpha(1f).setDuration(180).start();}
+        List<Snapshot.Commit> commits=s.on(day);
+        section(content,"DAYBOOK · "+prefix+commits.size()+" COMMITS");
+        if(commits.isEmpty())add(content,text(s.partial?"No indexed public activity found.":"A quiet day. No indexed public commits.",15,MUTED),18);
+        for(Snapshot.Commit c:commits){
+            LinearLayout item=row();item.setMinimumHeight(dp(64));item.setPadding(0,dp(13),0,dp(13));item.setBackground(ripple());
+            LinearLayout time=col();time.setGravity(Gravity.START);time.addView(medium(TapeWidget.TIME.format(Instant.parse(c.iso)),12,MUTED));TextView dot=medium("●",14,RUST);add(time,dot,6);item.addView(time,new LinearLayout.LayoutParams(dp(56),-2));
+            LinearLayout copy=col();String name=c.repo.substring(c.repo.lastIndexOf('/')+1);
+            copy.addView(medium(name,13,BLUE));add(copy,text(c.message,15,INK),6);weighted(item,copy,1,0);
+            TextView arrow=text("↗",16,BLUE);item.addView(arrow,new LinearLayout.LayoutParams(dp(19),-2));item.setOnClickListener(v->open(c.url));add(content,item,0);line(content,0);
         }
         section(content,"PULL REQUESTS");
-        LinearLayout prs=panel();LinearLayout prNumbers=row();weighted(prNumbers,metric(num(s.openPr),"Open now",LAVENDER),1,0);weighted(prNumbers,metric(num(s.mergedPr),"Merged in 30d (UTC)",PEACH),1,8);prs.addView(prNumbers);
-        add(prs,button("View pull requests ↗",false,()->open("https://github.com/pulls?q=is%3Apr+author%3A"+s.login)),15);add(content,prs,12);
-        section(content,"ACTIVE REPOSITORIES · 30 DAYS");
+        LinearLayout prs=row();weighted(prs,metric(num(s.openPr),"open now",BLUE),1,0);weighted(prs,metric(num(s.mergedPr),"merged in 30d (UTC)",INK),1,10);add(content,prs,14);
+        TextView pr=action("View pull requests ↗","View pull requests on GitHub",()->open("https://github.com/pulls?q=is%3Apr+author%3A"+s.login));pr.setGravity(Gravity.CENTER_VERTICAL|Gravity.START);add(content,pr,0);
+        section(content,"ACTIVE REPOSITORIES / 30 DAYS");
         List<Map.Entry<String,Integer>> repos=s.repos();
-        if(repos.isEmpty())add(content,text("No indexed repositories in this window.",14,MUTED),12);
+        if(repos.isEmpty())add(content,text("No indexed repositories.",14,MUTED),15);
         else{
             int max=repos.get(0).getValue();
             for(int i=0;i<Math.min(8,repos.size());i++){
-                Map.Entry<String,Integer> e=repos.get(i);String full=e.getKey();LinearLayout entry=col();entry.setMinimumHeight(dp(56));entry.setPadding(dp(4),dp(11),dp(4),dp(10));entry.setBackground(ripple(INK,12));
-                LinearLayout labels=row();weighted(labels,medium(full.substring(full.lastIndexOf('/')+1),15,PAPER),1,0);labels.addView(medium(prefix+e.getValue()+"  ↗",14,LAVENDER));entry.addView(labels);
-                LinearLayout track=row();track.setBackground(shape(LINE,5));View fill=new View(this);fill.setBackground(shape(i==0?PEACH:LAVENDER,5));track.addView(fill,new LinearLayout.LayoutParams(0,dp(5),e.getValue()));
-                if(max>e.getValue())track.addView(new View(this),new LinearLayout.LayoutParams(0,dp(5),max-e.getValue()));
-                add(entry,track,9);entry.setOnClickListener(v->open("https://github.com/"+full));add(content,entry,2);
+                Map.Entry<String,Integer> e=repos.get(i);String full=e.getKey();LinearLayout entry=col();entry.setMinimumHeight(dp(58));entry.setPadding(0,dp(10),0,dp(10));entry.setBackground(ripple());
+                LinearLayout labels=row();weighted(labels,medium(full.substring(full.lastIndexOf('/')+1),15,INK),1,0);labels.addView(medium(prefix+e.getValue()+"  ↗",14,BLUE));entry.addView(labels);
+                LinearLayout track=row();track.setBackground(shape(LINE,4));View fill=new View(this);fill.setBackground(shape(i==0?RUST:BLUE,4));track.addView(fill,new LinearLayout.LayoutParams(0,dp(5),e.getValue()));
+                if(max>e.getValue())track.addView(new View(this),new LinearLayout.LayoutParams(0,dp(5),max-e.getValue()));add(entry,track,8);entry.setOnClickListener(v->open("https://github.com/"+full));add(content,entry,1);
             }
-            String top=repos.get(0).getKey();section(content,"TOP REPOSITORY / "+top.substring(top.lastIndexOf('/')+1));LinearLayout state=panel();
-            state.addView(medium("Latest Actions run",13,MUTED));add(state,text(s.ci.isEmpty()?"Unavailable":s.ci,19,"failure".equalsIgnoreCase(s.ci)?PEACH:PAPER),7);separator(state,14);
-            add(state,medium("Latest release",13,MUTED),14);add(state,text(s.release.isEmpty()?"Unavailable":s.release,17,PAPER),6);add(state,button("Open Actions ↗",false,()->open("https://github.com/"+top+"/actions")),15);add(content,state,12);
+            String top=repos.get(0).getKey();section(content,"TOP REPOSITORY / "+top.substring(top.lastIndexOf('/')+1));add(content,medium("Latest Actions run",13,MUTED),14);add(content,medium(s.ci.isEmpty()?"Unavailable":s.ci,21,"failure".equalsIgnoreCase(s.ci)?RUST:INK),6);add(content,medium("Latest release",13,MUTED),14);add(content,text(s.release.isEmpty()?"Unavailable":s.release,17,INK),6);
+            TextView ci=action("Open Actions ↗","Open GitHub Actions",()->open("https://github.com/"+top+"/actions"));ci.setGravity(Gravity.CENTER_VERTICAL|Gravity.START);add(content,ci,0);
         }
-        section(content,"DATA COVERAGE");
-        add(content,text("Counts cover indexed public default-branch commits, grouped by author date in IST. Private, unindexed and other-branch commits may not appear. Search limits apply. Automatic sync is approximate and subject to Android battery management.",13,MUTED),12);
+        section(content,"DATA COVERAGE");add(content,text("Indexed public default-branch commits grouped by author date in IST. Private, unindexed and other-branch commits may not appear. GitHub search limits and Android battery management apply.",13,MUTED),12);
     }
 }

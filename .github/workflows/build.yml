@@ -23,8 +23,9 @@ jobs:
       - name: Check date and statistics logic
         run: |
           mkdir -p /tmp/tape-tests
-          javac -d /tmp/tape-tests app/src/main/java/io/activitytape/widget/ActivityMath.java tests/ActivityMathTest.java
+          javac -d /tmp/tape-tests app/src/main/java/io/activitytape/widget/ActivityMath.java app/src/main/java/io/activitytape/widget/Journal.java tests/ActivityMathTest.java tests/JournalTest.java
           java -cp /tmp/tape-tests io.activitytape.widget.ActivityMathTest
+          java -cp /tmp/tape-tests io.activitytape.widget.JournalTest
       - name: Build signed debug APK
         run: gradle --no-daemon :app:assembleDebug :app:lintDebug
       - name: Collect APK
