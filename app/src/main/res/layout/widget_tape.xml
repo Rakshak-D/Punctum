@@ -12,7 +12,7 @@
             <TextView android:id="@+id/count" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="--" android:fontFamily="sans-serif-condensed" android:textStyle="bold" android:textColor="#F7F1E8" android:textSize="42sp" android:maxLines="1" android:includeFontPadding="false" android:autoSizeTextType="uniform" android:autoSizeMinTextSize="23sp" android:autoSizeMaxTextSize="42sp" android:autoSizeStepGranularity="1sp"/>
             <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="COMMITS" android:textColor="#B8B6C8" android:fontFamily="sans-serif-medium" android:textSize="10sp" android:letterSpacing="0.1"/>
         </LinearLayout>
-        <View android:layout_width="1dp" android:layout_height="40dp" android:background="#49475B" android:layout_marginEnd="10dp"/>
+        <FrameLayout android:layout_width="1dp" android:layout_height="40dp" android:background="#49475B" android:layout_marginEnd="10dp"/>
         <LinearLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent" android:gravity="center" android:orientation="vertical">
             <TextView android:id="@+id/week" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="--" android:textColor="#BDB7FF" android:gravity="center" android:textSize="22sp" android:fontFamily="sans-serif-condensed" android:textStyle="bold" android:maxLines="1" android:includeFontPadding="false"/>
             <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="7 DAYS" android:textColor="#B8B6C8" android:textSize="9sp" android:letterSpacing="0.06"/>
