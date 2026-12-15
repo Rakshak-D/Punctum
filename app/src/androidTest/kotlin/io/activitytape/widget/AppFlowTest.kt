@@ -41,6 +41,19 @@ class AppFlowTest {
 
     @After fun restore() { sandbox.exit(); device.executeShellCommand("svc power stayon false") }
 
+    /** Finds [sel] and waits until its bounds stop changing, so a click is never aimed at a page that is still sliding in. */
+    private fun stable(sel: androidx.test.uiautomator.BySelector): androidx.test.uiautomator.UiObject2? {
+        val until = System.currentTimeMillis() + PATIENCE
+        var last: android.graphics.Rect? = null; var same = 0
+        while (System.currentTimeMillis() < until) {
+            val o = device.findObject(sel)
+            val b = try { o?.visibleBounds } catch (e: Exception) { null }
+            if (b != null && b == last) { if (++same >= 3) return o } else { same = 0; last = b }
+            Thread.sleep(250)
+        }
+        return null
+    }
+
     private fun shot(name: String) {
         val dir = File(ctx.getExternalFilesDir(null), "shots").apply { mkdirs() }
         device.takeScreenshot(File(dir, "$name.png"))
@@ -88,9 +101,9 @@ class AppFlowTest {
 
     @Test fun repositoryCanBeHiddenFromStats() {
         device.findObject(By.pkg(pkg).descStartsWith("REPOS tab")).click()
-        val row = device.wait(Until.findObject(By.pkg(pkg).descContains("atlas, ")), PATIENCE)
+        val row = stable(By.pkg(pkg).descContains("atlas, "))
         assertNotNull("atlas row missing", row)
-        row.click()
+        row!!.click()
         var hide = device.wait(Until.findObject(By.pkg(pkg).text("HIDE FROM STATS")), PATIENCE)
         if (hide == null) { device.findObject(By.pkg(pkg).descContains("atlas, "))?.click(); hide = device.wait(Until.findObject(By.pkg(pkg).text("HIDE FROM STATS")), PATIENCE) }
         assertNotNull("expanded repository did not offer HIDE FROM STATS", hide)
