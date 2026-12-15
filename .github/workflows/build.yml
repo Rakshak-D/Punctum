@@ -36,12 +36,6 @@ jobs:
           cp app/build/outputs/apk/debug/app-debug.apk out/Activity-Tape.apk
           cd out
           sha256sum Activity-Tape.apk > Activity-Tape.apk.sha256
-      - uses: actions/upload-artifact@v4
-        with:
-          name: Activity-Tape-APK
-          path: out/
-          if-no-files-found: error
-          retention-days: 14
       - name: Enable emulator acceleration
         run: |
           test -e /dev/kvm
@@ -54,9 +48,18 @@ jobs:
           api-level: 34
           target: google_apis
           arch: x86_64
+          # Small test APKs do not require the default 7+ GB userdata image.
+          disk-size: 3G
+          pre-emulator-launch-script: df -h
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
           script: bash tools/runtime-smoke.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Activity-Tape-APK
+          path: out/
+          if-no-files-found: error
+          retention-days: 14
       - name: Upload runtime evidence
         if: always()
         uses: actions/upload-artifact@v4
