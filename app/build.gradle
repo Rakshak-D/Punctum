@@ -6,8 +6,9 @@ android {
         applicationId 'io.activitytape.widget'
         minSdk 26
         targetSdk 34
-        versionCode 4
-        versionName '1.3'
+        testInstrumentationRunner 'io.activitytape.widget.SmokeRunner'
+        versionCode 5
+        versionName '1.4'
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17

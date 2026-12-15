@@ -53,8 +53,13 @@ public final class TapeWidget extends AppWidgetProvider {
     }
     static void renderAll(Context c){for(int id:ids(c))render(c,id);}
     static void render(Context c,int id){
+        RemoteViews v=buildViews(c,id,Store.read(c),Store.isLoading(c),Store.error(c));
+        AppWidgetManager manager=AppWidgetManager.getInstance(c);
+        manager.updateAppWidget(id,v);
+        if(Build.VERSION.SDK_INT<31)manager.notifyAppWidgetViewDataChanged(id,R.id.daybook);
+    }
+    static RemoteViews buildViews(Context c,int id,Snapshot s,boolean loading,String error){
         RemoteViews v=new RemoteViews(c.getPackageName(),R.layout.widget_tape);
-        Snapshot s=Store.read(c);boolean loading=Store.isLoading(c);String error=Store.error(c);
         LocalDate end=s==null?ActivityMath.today():s.end;
         boolean today=end.equals(ActivityMath.today());
         v.setTextViewText(R.id.date,today?"Today, "+end.format(SHORT_DATE):end.format(DateTimeFormatter.ofPattern("EEE, d MMM",Locale.ENGLISH)));
@@ -70,7 +75,7 @@ public final class TapeWidget extends AppWidgetProvider {
         v.setContentDescription(R.id.timeline,"30-day activity orbit, "+(counts==null?"not synced":Journal.activeDays(counts)+" active days, with "+ActivityMath.sum(counts,30)+" indexed commits")+". Tap for details.");
         String prefix=s!=null&&s.partial?"~":"";
         v.setTextViewText(R.id.count,s==null?"—":prefix+counts[ActivityMath.DAYS-1]);
-        v.setTextViewText(R.id.week,(s==null?"—":prefix+ActivityMath.sum(counts,7))+" in 7 days");
+        v.setTextViewText(R.id.week,(s==null?"—":prefix+ActivityMath.sum(counts,7))+" commits / 7d");
         v.setTextViewText(R.id.active_count,s==null?"Scroll ↓":prefix+Journal.activeDays(counts)+" active days ↓");
         v.setTextViewText(R.id.month,s==null?"—":prefix+ActivityMath.sum(counts,30));
         v.setTextViewText(R.id.empty,loading?"Loading activity…":!error.isEmpty()?"Sync unavailable. Tap refresh to retry.":"Tap sync to load public GitHub activity.");
@@ -85,9 +90,7 @@ public final class TapeWidget extends AppWidgetProvider {
             Intent adapter=new Intent(c,DaybookService.class).setData(Uri.parse("activitytape://adapter/"+id)).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID,id);
             v.setRemoteAdapter(R.id.daybook,adapter);
         }
-        AppWidgetManager manager=AppWidgetManager.getInstance(c);
-        manager.updateAppWidget(id,v);
-        if(Build.VERSION.SDK_INT<31)manager.notifyAppWidgetViewDataChanged(id,R.id.daybook);
+        return v;
     }
     static int peak(int[] counts){int max=0;if(counts!=null)for(int n:counts)max=Math.max(max,n);return max;}
     static Bitmap chart(Context c,int[] counts,int offset){return OrbitArt.trace(counts,offset,OrbitPalette.read(c));}

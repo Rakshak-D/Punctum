@@ -1,5 +1,5 @@
 <resources><style name="AppTheme" parent="android:style/Theme.Material.NoActionBar">
-    <item name="android:fontFamily">@font/orbit_body</item>
+    <item name="android:fontFamily">sans-serif</item>
     <item name="android:colorAccent">@color/orbit_accent</item>
     <item name="android:windowBackground">@color/orbit_surface</item>
     <item name="android:statusBarColor">@color/orbit_surface</item>
