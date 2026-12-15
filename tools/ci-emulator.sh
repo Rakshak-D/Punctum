@@ -26,4 +26,11 @@ adb logcat -d -s PunctumWidget:I AndroidRuntime:E > evidence/logcat.txt || true
 grep -ho 'SCRUB_PERF.*' instrumented.log app/build/outputs/androidTest-results -r 2>/dev/null | head -1 > evidence/scrub_perf.txt || true
 
 adb shell wm size reset; adb shell wm density reset
+
+# Stop the emulator here, ourselves. In one CI run the action's own teardown hung for 28 minutes after every test
+# had finished and passed (qemu did not exit after `emu kill`). Everything needed has been pulled above.
+adb emu kill || true
+for _ in 1 2 3 4 5 6 7 8; do pgrep -f qemu-system >/dev/null || break; sleep 2; done
+pkill -9 -f qemu-system || true
+
 exit "$status"
