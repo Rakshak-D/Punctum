@@ -51,7 +51,7 @@ fun PunctumRoot(vm: MainViewModel, requestedDay: LocalDate?, onDayConsumed: () -
 
     Box(Modifier.fillMaxSize().aurora(c)) {
         Column(Modifier.fillMaxSize().padding(top = top)) {
-            Header(sync, pager.currentPage, pager.currentPageOffsetFraction, onTab = { scope.launch { pager.animateScrollToPage(it) } }, onSync = vm::syncNow, onSettings = { settingsOpen = true })
+            Header(sync, pager.currentPage, { pager.currentPageOffsetFraction }, onTab = { scope.launch { pager.animateScrollToPage(it) } }, onSync = vm::syncNow, onSettings = { settingsOpen = true })
             HorizontalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1, key = { it }) { page ->
                 Box(Modifier.padding(horizontal = 12.dp)) {
                     when (page) {
@@ -75,7 +75,7 @@ fun PunctumRoot(vm: MainViewModel, requestedDay: LocalDate?, onDayConsumed: () -
 }
 
 @Composable
-private fun Header(sync: SyncState, page: Int, offset: Float, onTab: (Int) -> Unit, onSync: () -> Unit, onSettings: () -> Unit) {
+private fun Header(sync: SyncState, page: Int, offset: () -> Float, onTab: (Int) -> Unit, onSync: () -> Unit, onSettings: () -> Unit) {
     val c = LocalColors.current
     val onAurora = if (c.dark) androidx.compose.ui.graphics.Color(0xFFF4F0EA) else androidx.compose.ui.graphics.Color(0xFF14120F)
     Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
@@ -97,7 +97,7 @@ private fun Header(sync: SyncState, page: Int, offset: Float, onTab: (Int) -> Un
         Canvas(Modifier.fillMaxWidth().height(14.dp).padding(horizontal = 4.dp)) {
             val w = size.width / TABS.size
             for (i in TABS.indices) drawCircle(onAurora.copy(alpha = 0.35f), 1.6.dp.toPx(), Offset(w * (i + 0.5f), size.height / 2))
-            drawCircle(onAurora, 4.dp.toPx(), Offset(w * (page + offset + 0.5f), size.height / 2))
+            drawCircle(onAurora, 4.dp.toPx(), Offset(w * (page + offset() + 0.5f), size.height / 2))
         }
         Spacer(Modifier.height(10.dp))
     }

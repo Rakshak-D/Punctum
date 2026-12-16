@@ -45,7 +45,7 @@ class AppFlowTest {
         sandbox.enter(today); ctx.app().settings.palette = "ember"
         device.pressHome()
         activity = InstrumentationRegistry.getInstrumentation().startActivitySync(Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
-        assertTrue("app did not come up", device.wait(Until.hasObject(By.pkg(pkg).descStartsWith("Activity tape")), 60_000))
+        assertTrue("app did not come up", device.wait(Until.hasObject(By.pkg(pkg).descStartsWith("Commit tape")), 60_000))
     }
 
     @After fun restore() { sandbox.exit(); device.executeShellCommand("svc power stayon false") }
@@ -75,13 +75,13 @@ class AppFlowTest {
     }
 
     @Test fun scrubbingMovesTheSelectedDayAndTheCommitList() {
-        val tape = device.findObject(By.pkg(pkg).descStartsWith("Activity tape"))
+        val tape = device.findObject(By.pkg(pkg).descStartsWith("Commit tape"))
         val before = tape.contentDescription
         val b = tape.visibleBounds
         device.swipe(b.right - 60, b.centerY(), b.centerX(), b.centerY(), 24)
         // poll until the selection has changed (a slow renderer can take seconds to show it)
         var after = before; val until = System.currentTimeMillis() + PATIENCE
-        while (System.currentTimeMillis() < until && after == before) { Thread.sleep(150); after = device.findObject(By.pkg(pkg).descStartsWith("Activity tape"))?.contentDescription ?: before }
+        while (System.currentTimeMillis() < until && after == before) { Thread.sleep(150); after = device.findObject(By.pkg(pkg).descStartsWith("Commit tape"))?.contentDescription ?: before }
         assertNotEquals("selected day did not change", before, after)
         assertFalse("still showing today's label", device.hasObject(By.pkg(pkg).text("COMMITS TODAY")))
         shot("app_tape_scrubbed")
@@ -104,7 +104,7 @@ class AppFlowTest {
         assertEquals("dark", ctx.app().settings.theme)
         shot("app_settings_dark")
         device.pressBack()
-        assertTrue(device.wait(Until.hasObject(By.pkg(pkg).descStartsWith("Activity tape")), PATIENCE))
+        assertTrue(device.wait(Until.hasObject(By.pkg(pkg).descStartsWith("Commit tape")), PATIENCE))
         shot("app_tape_dark")
     }
 
@@ -174,7 +174,7 @@ class AppFlowTest {
      * Before the hero was made draw-only this ratio was about 2.8x.
      */
     @Test fun scrubbingCostsAboutAsMuchAsScrolling() {
-        val b = device.findObject(By.pkg(pkg).descStartsWith("Activity tape")).visibleBounds
+        val b = device.findObject(By.pkg(pkg).descStartsWith("Commit tape")).visibleBounds
         val w = device.displayWidth; val h = device.displayHeight
         // warm up so first-use costs (glyph caches, JIT) are not counted
         device.swipe(b.right - 40, b.centerY(), b.left + 40, b.centerY(), 30); device.swipe(b.left + 40, b.centerY(), b.right - 40, b.centerY(), 30)

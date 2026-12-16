@@ -2,6 +2,7 @@ package io.activitytape.widget.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import androidx.core.content.edit
 import io.activitytape.widget.domain.*
 import org.json.JSONArray
 import org.json.JSONObject
@@ -46,24 +47,24 @@ data class Prefs(val login: String, val theme: String, val palette: String, val 
 class Settings(private val p: SharedPreferences) {
     var login: String
         get() = p.getString("login", DEFAULT_LOGIN) ?: DEFAULT_LOGIN
-        set(v) { p.edit().putString("login", v).apply() }
+        set(v) { p.edit { putString("login", v) } }
     /** "system" | "light" | "dark" */
-    var theme: String get() = p.getString("theme", "system") ?: "system"; set(v) { p.edit().putString("theme", v).apply() }
+    var theme: String get() = p.getString("theme", "system") ?: "system"; set(v) { p.edit { putString("theme", v) } }
     /** "wallpaper" | "ember" | "signal" | "moss" | "orchid" */
-    var palette: String get() = p.getString("palette", "wallpaper") ?: "wallpaper"; set(v) { p.edit().putString("palette", v).apply() }
-    var haptics: Boolean get() = p.getBoolean("haptics", true); set(v) { p.edit().putBoolean("haptics", v).apply() }
-    var learningRepo: String get() = p.getString("learning_repo", "deep-ml") ?: "deep-ml"; set(v) { p.edit().putString("learning_repo", v.trim()).apply() }
+    var palette: String get() = p.getString("palette", "wallpaper") ?: "wallpaper"; set(v) { p.edit { putString("palette", v) } }
+    var haptics: Boolean get() = p.getBoolean("haptics", true); set(v) { p.edit { putBoolean("haptics", v) } }
+    var learningRepo: String get() = p.getString("learning_repo", "deep-ml") ?: "deep-ml"; set(v) { p.edit { putString("learning_repo", v.trim()) } }
     /** Hours between background syncs; 0 = manual only. */
-    var syncHours: Int get() = p.getInt("sync_hours", 2); set(v) { p.edit().putInt("sync_hours", v).apply() }
+    var syncHours: Int get() = p.getInt("sync_hours", 2); set(v) { p.edit { putInt("sync_hours", v) } }
     /** Sync state shared with widgets (they may run in a cold process). */
-    var syncingUntil: Long get() = p.getLong("syncing_until", 0L); set(v) { p.edit().putLong("syncing_until", v).apply() }
-    var lastError: String get() = p.getString("last_error", "") ?: ""; set(v) { p.edit().putString("last_error", v).apply() }
-    var lastErrorKind: String get() = p.getString("last_error_kind", "") ?: ""; set(v) { p.edit().putString("last_error_kind", v).apply() }
-    var lastBackfillCoverage: String get() = p.getString("bf_cov", "") ?: ""; set(v) { p.edit().putString("bf_cov", v).apply() }
+    var syncingUntil: Long get() = p.getLong("syncing_until", 0L); set(v) { p.edit { putLong("syncing_until", v) } }
+    var lastError: String get() = p.getString("last_error", "") ?: ""; set(v) { p.edit { putString("last_error", v) } }
+    var lastErrorKind: String get() = p.getString("last_error_kind", "") ?: ""; set(v) { p.edit { putString("last_error_kind", v) } }
+    var lastBackfillCoverage: String get() = p.getString("bf_cov", "") ?: ""; set(v) { p.edit { putString("bf_cov", v) } }
     /** Repositories (owner/name, lower-case) excluded from every statistic, in the app and on the widget. */
     var hiddenRepos: Set<String>
         get() = p.getStringSet("hidden_repos", emptySet()) ?: emptySet()
-        set(v) { p.edit().putStringSet("hidden_repos", v.toSet()).apply() }
+        set(v) { p.edit { putStringSet("hidden_repos", v.toSet()) } }
 
     fun prefs() = Prefs(login, theme, palette, haptics, learningRepo, syncHours, hiddenRepos)
 
@@ -81,9 +82,9 @@ class Settings(private val p: SharedPreferences) {
     fun widgetDay(id: Int): LocalDate? = p.getString("wday_$id", null)?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
     fun widgetDaySetAt(id: Int): Long = p.getLong("wdayat_$id", 0L)
     fun setWidgetDay(id: Int, d: LocalDate?, nowMs: Long) {
-        p.edit().apply { if (d == null) { remove("wday_$id"); remove("wdayat_$id") } else { putString("wday_$id", d.toString()); putLong("wdayat_$id", nowMs) } }.apply()
+        p.edit { if (d == null) { remove("wday_$id"); remove("wdayat_$id") } else { putString("wday_$id", d.toString()); putLong("wdayat_$id", nowMs) } }
     }
-    fun forget(id: Int) { p.edit().remove("wday_$id").remove("wdayat_$id").apply() }
+    fun forget(id: Int) { p.edit { remove("wday_$id").remove("wdayat_$id") } }
     companion object { const val DEFAULT_LOGIN = "Rakshak-D"; fun validLogin(s: String) = s.matches(Regex("[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?")) && !s.contains("--") }
 }
 

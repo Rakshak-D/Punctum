@@ -16,7 +16,7 @@
         <ListView android:id="@+id/list" android:layout_width="match_parent" android:layout_height="match_parent"
             android:divider="@null" android:dividerHeight="0dp" android:scrollbars="none" android:overScrollMode="never" android:fadingEdge="none" />
         <TextView android:id="@+id/list_empty" android:layout_width="match_parent" android:layout_height="match_parent"
-            android:gravity="center_vertical|start" android:paddingStart="6dp" android:textSize="15sp"
+            android:gravity="center_vertical|start" android:paddingStart="6dp" android:paddingEnd="6dp" android:textSize="15sp"
             android:fontFamily="@font/fraunces" android:textColor="@color/pt_ink_soft" />
     </FrameLayout>
 

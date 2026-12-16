@@ -1,5 +1,7 @@
 # Punctum
 
+[![Build and verify Punctum](https://github.com/Rakshak-D/Punctum/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/Rakshak-D/Punctum/actions/workflows/build.yml)
+
 A home-screen widget and companion app for your public GitHub commit activity, drawn as **paper tape**.
 
 Every day is a column of eight tracks (three hours each, India Standard Time). Every commit is a hole punched through the paper, so the wallpaper shows through the widget and the aurora shows through the app. Hole size grows with the number of commits. A commit made in the last three hours glows. A sprocket hole runs down the middle of the tape, between the fourth and fifth track (noon IST).
@@ -113,25 +115,46 @@ Dragging across the tape was the reported sluggishness. The cause was the hero n
 
 These emulator durations include the wait for vsync, so they are not frame rates and every row is above 16.7 ms. The claim I can support is relative: **scrubbing now costs about the same as scrolling a list**, and the test asserts that (scrub p50 <= 2 x scroll p50 + 8 ms), failing when no frames were captured instead of passing vacuously. **I have not measured on a physical phone.**
 
+## Download the signed APK
+
+1. Open the latest green run on `main`: <https://github.com/Rakshak-D/Punctum/actions/workflows/build.yml?query=branch%3Amain>.
+2. Under **Artifacts**, download **Punctum-signed-APK** (kept for 90 days). It holds `Punctum.apk`, `SHA256SUMS`, the package identity and the certificate report.
+3. Check the file: `Get-FileHash Punctum.apk -Algorithm SHA256` must match `SHA256SUMS`, and `apksigner verify --print-certs Punctum.apk` must show `1f0a5985e00dc908df214f7a94e37d5fb3686fcb3a11416f0c29343304f8cad5`.
+
+With the GitHub CLI: `gh run download <run-id> -R Rakshak-D/Punctum -n Punctum-signed-APK`.
+
+This is a build artifact, not a public release; there is no GitHub Release.
+
 ## Build, sign, install
 
-Requirements: JDK 17, Gradle 8.11.1, Android SDK platform 35 and build-tools 35.0.0.
+Requirements: JDK 17, Gradle 9.9.4, Android SDK platform 37.2 and build-tools 36.0.0. The build uses Android Gradle plugin 9.5.3 and Kotlin 2.5.0, compiles against API 37.2, targets API 37 and runs on Android 8.0 (API 26) and newer.
 
 ```powershell
+. .\tools\env.ps1     # project-local JDK, Gradle and SDK, if you have .toolchain/
 gradle :app:testDebugUnitTest :app:lintDebug :app:assembleRelease
 ```
 
-- Release builds are minified and resource-shrunk (R8). Signing reads `PUNCTUM_KEYSTORE` (default `signing/punctum.jks`), `PUNCTUM_KEYSTORE_PASSWORD`, `PUNCTUM_KEY_ALIAS` (default `punctum`) and `PUNCTUM_KEY_PASSWORD`. Without a keystore the release APK is built **unsigned**.
-- `signing/` is git-ignored. **Back up `signing/punctum.jks` and its password.** Updates must be signed with the same key or Android will refuse to install them, and a lost key cannot be recovered.
-- **One-time reinstall.** Earlier builds (1.0, 1.3) were signed with a throw-away "Android Debug" key that was different on every CI run. Android will not let a different key replace them (`INSTALL_FAILED_UPDATE_INCOMPATIBLE`, confirmed on the emulator), so uninstall the old *Activity Tape* once. Every later update signed with the project key installs in place and keeps its data.
+- Release builds are minified and resource-shrunk (R8). A local build signs when `signing/punctum.jks` (or `PUNCTUM_KEYSTORE`) exists and `PUNCTUM_KEYSTORE_PASSWORD` is set; `PUNCTUM_KEY_ALIAS` (default `punctum`) and `PUNCTUM_KEY_PASSWORD` are optional. Otherwise the release APK is **unsigned**.
+- `signing/` is git-ignored. **Keep an offline copy of `signing/punctum.jks` and its password.** Updates must be signed with the same key or Android refuses to install them, and a lost key cannot be recovered. GitHub secrets cannot be read back, so they are not a backup.
+- **One-time reinstall from 1.x.** Versions 1.0 and 1.3 (then called *Activity Tape*) were signed with a throw-away debug key that differed on every CI run. Android will not let another key replace them (`INSTALL_FAILED_UPDATE_INCOMPATIBLE`), so uninstall that app once. 2.0.0 and later upgrade in place and keep their data.
 - Local helpers: `tools/env.ps1` (point a shell at the local toolchain), `tools/shots.ps1` (run render tests and pull screenshots), `tools/verify-counts.py` (independent data check), `tools/test-summary.py` (summarise JUnit results).
 
-### Continuous integration
+### Continuous integration and signing
 
 `.github/workflows/build.yml` runs on every push and pull request:
 
-1. **build**: unit tests, lint, release APK, package-identity check; uploads the APK, SHA-256 sums and reports. The APK is **signed only when the repository secrets `PUNCTUM_KEYSTORE_B64`, `PUNCTUM_KEYSTORE_PASSWORD` and `PUNCTUM_KEY_ALIAS` exist**; without them CI uploads an unsigned APK (`Punctum-unsigned.apk`) and says so in a warning. The signed APK from this README's build is the one to install.
-2. **emulator**: checks at least 12 GiB free (removing unused preinstalled toolchains to get there), enables KVM, boots an Android 14 emulator with 4 cores and 4 GiB, runs `connectedDebugAndroidTest` through `tools/ci-emulator.sh`, and uploads logs, screenshots and the scrub measurement. The job fails if any test fails **or if no results exist**.
+1. **build**: unit tests, lint, release APK and package-identity check. Uploads **Punctum-unsigned-APK** and the reports. No secrets are available to it.
+2. **emulator** (twice, API 34 and API 37): frees disk space, boots the emulator, runs `connectedDebugAndroidTest` through `tools/ci-emulator.sh`, and fails if any test fails or no results exist.
+3. **sign**: only on `main`, and only after all the jobs above pass. It downloads the unsigned APK, signs it with `apksigner`, refuses any certificate other than the 2.0.0 one, and uploads **Punctum-signed-APK**. It checks out no code and runs no Gradle.
+
+Who can use the key:
+
+- `PUNCTUM_KEYSTORE_B64`, `PUNCTUM_KEYSTORE_PASSWORD` and `PUNCTUM_KEY_ALIAS` are encrypted **environment** secrets in `release-signing`. There are no repository-level secrets.
+- That environment only releases them to workflow runs on `main`. A pull request or another branch cannot read them even if it edits the workflow.
+- `main` rejects force pushes, deletion, and any commit whose build and emulator checks have not passed, administrators included. Push a branch first, then fast-forward `main`.
+- Third-party actions are pinned to commit SHAs, and the workflow token is read-only.
+
+Anyone with write access to `main` could still change the workflow to misuse the key; today that is only the owner.
 
 What the first CI runs taught, and what changed (the tests were fixed, not disabled):
 

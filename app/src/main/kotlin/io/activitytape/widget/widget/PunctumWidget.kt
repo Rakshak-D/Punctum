@@ -8,7 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.res.ColorStateList
 import android.content.res.Configuration
-import android.net.Uri
+import androidx.core.net.toUri
 import android.os.Build
 import android.os.Bundle
 import android.util.SizeF
@@ -146,7 +146,7 @@ class PunctumWidget : AppWidgetProvider() {
             // Hero: the big number opens the app on the selected day.
             place(R.id.hero_box, geo.hero)
             rv.setOnClickPendingIntent(R.id.hero_hit, PendingIntent.getActivity(c, id * 10 + 1,
-                Intent(c, MainActivity::class.java).setAction(Intent.ACTION_VIEW).setData(Uri.parse("punctum://day/${m.selected}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP), flags))
+                Intent(c, MainActivity::class.java).setAction(Intent.ACTION_VIEW).setData("punctum://day/${m.selected}".toUri()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP), flags))
             val n = m.count
             rv.setContentDescription(R.id.hero_hit, if (a == null) "Punctum. No data yet. Opens the app." else
                 "${m.selected.format(LONG_DATE)}: $n commit${if (n == 1) "" else "s"}. ${a.streak.current}-day streak. Opens Punctum.")
@@ -156,7 +156,7 @@ class PunctumWidget : AppWidgetProvider() {
                 rv.setViewVisibility(R.id.sync_box, View.VISIBLE)
                 place(R.id.sync_box, geo.sync)
                 rv.setOnClickPendingIntent(R.id.sync_hit, PendingIntent.getBroadcast(c, id * 10 + 2,
-                    Intent(c, PunctumWidget::class.java).setAction(ACTION_SYNC).setData(Uri.parse("punctum://sync/$id")), flags))
+                    Intent(c, PunctumWidget::class.java).setAction(ACTION_SYNC).setData("punctum://sync/$id".toUri()), flags))
                 rv.setContentDescription(R.id.sync_hit, when {
                     m.loading -> "Syncing with GitHub"
                     m.error.isNotEmpty() -> "Last sync failed: ${m.error}. Tap to retry."
@@ -174,7 +174,7 @@ class PunctumWidget : AppWidgetProvider() {
                 rv.setViewVisibility(hit, View.VISIBLE)
                 val d = geo.days[i]
                 rv.setOnClickPendingIntent(hit, PendingIntent.getBroadcast(c, id * 100 + i + 1000,
-                    Intent(c, PunctumWidget::class.java).setAction(ACTION_SELECT).setData(Uri.parse("punctum://select/$id/${d.toEpochDay()}"))
+                    Intent(c, PunctumWidget::class.java).setAction(ACTION_SELECT).setData("punctum://select/$id/${d.toEpochDay()}".toUri())
                         .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id).putExtra(EXTRA_DAY, d.toEpochDay()), flags))
                 val cnt = a?.count(d) ?: 0
                 rv.setContentDescription(hit, "${d.format(LONG_DATE)}, $cnt commit${if (cnt == 1) "" else "s"}. Show this day.")
@@ -195,7 +195,9 @@ class PunctumWidget : AppWidgetProvider() {
                     rv.setRemoteAdapter(R.id.list, b.build())
                 } else {
                     @Suppress("DEPRECATION")
-                    rv.setRemoteAdapter(R.id.list, Intent(c, CommitListService::class.java).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id).setData(Uri.parse("punctum://list/$id/${m.selected}")))
+                    rv.setRemoteAdapter(R.id.list, Intent(c, CommitListService::class.java).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id).setData("punctum://list/$id/${m.selected}".toUri()))
+                    // Deprecated in API 35, but still how a service-backed list is refreshed below API 31.
+                    @Suppress("DEPRECATION")
                     AppWidgetManager.getInstance(c).notifyAppWidgetViewDataChanged(id, R.id.list)
                 }
             } else rv.setViewVisibility(R.id.list_box, View.GONE)

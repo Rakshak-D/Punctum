@@ -11,6 +11,7 @@
         android:roundIcon="@mipmap/ic_launcher"
         android:theme="@style/Theme.Punctum"
         android:allowBackup="false"
+        android:fullBackupContent="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:usesCleartextTraffic="false"
         android:supportsRtl="true">

@@ -1,6 +1,6 @@
 package io.activitytape.widget.widget
 
-import android.graphics.Color
+import androidx.core.graphics.toColorInt
 
 /** The four colours every Punctum surface is built from. */
 data class Hues(val paper: Int, val ink: Int, val accent: Int, val accent2: Int)
@@ -8,7 +8,7 @@ data class Hues(val paper: Int, val ink: Int, val accent: Int, val accent2: Int)
 data class PaletteDef(val id: String, val name: String, val light: Hues, val dark: Hues)
 
 object Palettes {
-    private fun h(p: String, i: String, a: String, b: String) = Hues(Color.parseColor(p), Color.parseColor(i), Color.parseColor(a), Color.parseColor(b))
+    private fun h(p: String, i: String, a: String, b: String) = Hues(p.toColorInt(), i.toColorInt(), a.toColorInt(), b.toColorInt())
 
     /** Ember doubles as the fallback "wallpaper" palette below Android 12, which has no dynamic colour. */
     val EMBER = PaletteDef("ember", "Ember", h("#F4EEE3", "#1C1A16", "#E4461F", "#8C5A1E"), h("#181612", "#F1EBDF", "#FF7A4A", "#D9B26A"))

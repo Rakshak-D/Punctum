@@ -7,68 +7,51 @@ permissions:
   contents: read
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # Branches and pull requests drop superseded runs; a run on main is allowed to finish and sign.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
+# Third-party actions are pinned to full commit SHAs. Only the `sign` job can read the signing secrets.
 jobs:
   build:
     name: Unit tests, lint, release APK
     runs-on: ubuntu-24.04
     timeout-minutes: 25
-    env:
-      PUNCTUM_KEYSTORE_B64: ${{ secrets.PUNCTUM_KEYSTORE_B64 }}
-      PUNCTUM_KEYSTORE_PASSWORD: ${{ secrets.PUNCTUM_KEYSTORE_PASSWORD }}
-      PUNCTUM_KEY_ALIAS: ${{ secrets.PUNCTUM_KEY_ALIAS }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: '17'
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
         with:
-          gradle-version: '8.11.1'
-      - name: Restore the release keystore (only when the secret exists)
-        run: |
-          if [ -n "${PUNCTUM_KEYSTORE_B64:-}" ]; then
-            mkdir -p "$RUNNER_TEMP/signing"
-            echo "$PUNCTUM_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/signing/punctum.jks"
-            echo "PUNCTUM_KEYSTORE=$RUNNER_TEMP/signing/punctum.jks" >> "$GITHUB_ENV"
-            echo "Release will be signed with the project key."
-          else
-            echo "::warning::PUNCTUM_KEYSTORE_B64 is not set; the release APK will be unsigned."
-          fi
+          gradle-version: '9.9.4'
+          cache-provider: basic # the MIT-licensed cache, not the commercially licensed default
       - name: Unit tests, lint and release build
         run: gradle --no-daemon --console=plain :app:testDebugUnitTest :app:lintDebug :app:assembleRelease
       - name: Summarise unit tests
         if: always()
         run: python3 tools/test-summary.py | tee unit-summary.txt
-      - name: Verify the APK signature and identity
+      - name: Collect the unsigned APK and check its identity
         run: |
           set -euo pipefail
-          BT="$ANDROID_HOME/build-tools/35.0.0"
-          APK=app/build/outputs/apk/release/app-release.apk
-          [ -f "$APK" ] || APK=app/build/outputs/apk/release/app-release-unsigned.apk
-          "$BT/aapt2" dump badging "$APK" | grep -E "^package:|application-label:'" | tee apk-identity.txt
-          grep -q "name='io.activitytape.widget'" apk-identity.txt
-          if [ -n "${PUNCTUM_KEYSTORE_B64:-}" ]; then
-            "$BT/apksigner" verify --print-certs "$APK" | tee apk-signature.txt
-          fi
-      - name: Collect the APK
-        run: |
           mkdir -p out
-          if [ -f app/build/outputs/apk/release/app-release.apk ]; then cp app/build/outputs/apk/release/app-release.apk out/Punctum.apk
-          else cp app/build/outputs/apk/release/app-release-unsigned.apk out/Punctum-unsigned.apk; fi
-          cp unit-summary.txt apk-identity.txt out/
-          cd out && sha256sum *.apk > SHA256SUMS
-      - uses: actions/upload-artifact@v4
+          cp app/build/outputs/apk/release/app-release-unsigned.apk out/Punctum-unsigned.apk
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$BT/aapt2" dump badging out/Punctum-unsigned.apk | grep -E "^package:|application-label:'" | tee out/apk-identity.txt
+          grep -q "name='io.activitytape.widget'" out/apk-identity.txt
+          cp unit-summary.txt app/build/reports/lint-results-debug.txt out/
+          cd out && sha256sum Punctum-unsigned.apk > SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: Punctum-APK
+          name: Punctum-unsigned-APK
           path: out/
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 14
       - name: Upload lint and unit-test reports
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: Reports-lint-unit
           path: |
@@ -78,19 +61,27 @@ jobs:
           retention-days: 14
 
   emulator:
-    name: Android 14 emulator tests
+    name: Emulator tests (API ${{ matrix.api-level }})
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        # 34 is the long-standing baseline; 37.0 is the targetSdk, where its behaviour changes apply.
+        api-level: [34, '37.0']
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: '17'
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
         with:
-          gradle-version: '8.11.1'
+          gradle-version: '9.9.4'
+          cache-provider: basic
       - name: Reserve disk space for the emulator
         run: |
           set -euo pipefail
@@ -109,9 +100,9 @@ jobs:
           sudo udevadm trigger --name-match=kvm
       - name: Run the instrumented tests
         timeout-minutes: 25
-        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
-          api-level: 34
+          api-level: ${{ matrix.api-level }}
           target: google_apis
           arch: x86_64
           profile: pixel_7
@@ -138,9 +129,9 @@ jobs:
           PY
       - name: Upload emulator evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: Emulator-evidence
+          name: Emulator-evidence-API-${{ matrix.api-level }}
           path: |
             evidence/
             evidence-summary.txt
@@ -149,3 +140,59 @@ jobs:
             app/build/reports/androidTests/
           if-no-files-found: ignore
           retention-days: 14
+
+  # Signs the APK that build produced, only for main and only after unit tests, lint and the emulator suite passed.
+  # No repository code is checked out or executed here: the key is only ever handed to apksigner.
+  sign:
+    name: Sign the qualified APK
+    needs: [build, emulator]
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # The secrets live in this environment, which GitHub releases to the protected main branch only.
+    environment: release-signing
+    env:
+      # SHA-256 of the certificate that signed Punctum 2.0.0. A different key would break upgrades.
+      EXPECTED_CERT_SHA256: 1f0a5985e00dc908df214f7a94e37d5fb3686fcb3a11416f0c29343304f8cad5
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: Punctum-unsigned-APK
+          path: in
+      - name: Sign with the release key
+        env:
+          PUNCTUM_KEYSTORE_B64: ${{ secrets.PUNCTUM_KEYSTORE_B64 }}
+          PUNCTUM_KEYSTORE_PASSWORD: ${{ secrets.PUNCTUM_KEYSTORE_PASSWORD }}
+          PUNCTUM_KEY_ALIAS: ${{ secrets.PUNCTUM_KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          test -n "$PUNCTUM_KEYSTORE_B64" && test -n "$PUNCTUM_KEYSTORE_PASSWORD" && test -n "$PUNCTUM_KEY_ALIAS" \
+            || { echo "::error::A signing secret is missing from the release-signing environment"; exit 1; }
+          (cd in && sha256sum -c SHA256SUMS)
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          umask 077
+          ks="$RUNNER_TEMP/punctum.jks"
+          trap 'rm -f "$ks"' EXIT
+          printf '%s' "$PUNCTUM_KEYSTORE_B64" | base64 -d > "$ks"
+          mkdir -p out
+          "$BT/apksigner" sign --ks "$ks" --ks-key-alias "$PUNCTUM_KEY_ALIAS" \
+            --ks-pass env:PUNCTUM_KEYSTORE_PASSWORD --key-pass env:PUNCTUM_KEYSTORE_PASSWORD \
+            --v1-signing-enabled false --v2-signing-enabled true --v3-signing-enabled false --v4-signing-enabled false \
+            --out out/Punctum.apk in/Punctum-unsigned.apk
+      - name: Verify signature, certificate and alignment
+        run: |
+          set -euo pipefail
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$BT/apksigner" verify --print-certs -v out/Punctum.apk | tee out/apk-signature.txt
+          grep -qx "Signer #1 certificate SHA-256 digest: $EXPECTED_CERT_SHA256" out/apk-signature.txt \
+            || { echo "::error::Signed with a different certificate than Punctum 2.0.0"; exit 1; }
+          "$BT/zipalign" -c 4 out/Punctum.apk
+          cp in/apk-identity.txt out/
+          cd out && sha256sum Punctum.apk | tee SHA256SUMS
+          { echo "### Signed Punctum APK"; echo '```'; cat apk-identity.txt SHA256SUMS; echo "certificate SHA-256 $EXPECTED_CERT_SHA256"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Punctum-signed-APK
+          path: out/
+          if-no-files-found: error
+          retention-days: 90

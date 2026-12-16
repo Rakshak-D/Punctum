@@ -2,6 +2,7 @@ package io.activitytape.widget.widget
 
 import android.content.Context
 import android.graphics.*
+import androidx.core.graphics.createBitmap
 import io.activitytape.widget.R
 import io.activitytape.widget.domain.*
 import java.time.Instant
@@ -66,9 +67,9 @@ class TapeArt(context: Context, private val density: Float, fontScale: Float) {
 
     fun render(kind: Kind, wDp: Float, hDp: Float, m: WidgetModel): Art {
         val w = (wDp * density).roundToInt().coerceAtLeast(8); val h = (hDp * density).roundToInt().coerceAtLeast(8)
-        val paper = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-        val ink = Bitmap.createBitmap(w, h, Bitmap.Config.ALPHA_8)
-        val accent = Bitmap.createBitmap(w, h, Bitmap.Config.ALPHA_8)
+        val paper = createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val ink = createBitmap(w, h, Bitmap.Config.ALPHA_8)
+        val accent = createBitmap(w, h, Bitmap.Config.ALPHA_8)
         val cp = Canvas(paper); val ci = Canvas(ink); val ca = Canvas(accent)
         cp.drawRoundRect(0f, 0f, w.toFloat(), h.toFloat(), radius, radius, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE })
         val punch = Paint(Paint.ANTI_ALIAS_FLAG).apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.CLEAR) }

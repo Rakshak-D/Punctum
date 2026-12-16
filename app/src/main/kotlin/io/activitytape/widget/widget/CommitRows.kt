@@ -2,7 +2,7 @@ package io.activitytape.widget.widget
 
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
+import androidx.core.net.toUri
 import android.os.Build
 import android.widget.RemoteViews
 import io.activitytape.widget.R
@@ -29,7 +29,7 @@ object CommitRows {
             }
         }
         v.setContentDescription(R.id.row, "${HM.format(Instant.ofEpochMilli(commit.epochMs))}, ${commit.shortRepo}: ${commit.message}. Opens on GitHub.")
-        v.setOnClickFillInIntent(R.id.row, Intent().setData(Uri.parse(commit.url)))
+        v.setOnClickFillInIntent(R.id.row, Intent().setData(commit.url.toUri()))
         return v
     }
 }

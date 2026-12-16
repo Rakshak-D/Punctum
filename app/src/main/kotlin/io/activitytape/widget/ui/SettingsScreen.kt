@@ -133,6 +133,8 @@ fun SettingsScreen(prefs: Prefs, sync: SyncState, snapshot: Snapshot?, actions: 
     Caps(title, color = c.ink.copy(alpha = 0.8f)); Spacer(Modifier.height(12.dp))
 }
 
+// Compose 1.13 deprecates the value-based text field; moving to TextFieldState changes input handling, so it is its own change.
+@Suppress("DEPRECATION")
 @Composable private fun Field(value: String, onChange: (String) -> Unit, hint: String, valid: Boolean) {
     val c = LocalColors.current
     BasicTextField(

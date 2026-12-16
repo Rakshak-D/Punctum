@@ -5,12 +5,9 @@ local.properties
 *.jks
 *.keystore
 
-APK/
 
-# Generated verified font resources and license notices
-app/src/main/res/font/orbit_*.ttf
-app/src/main/assets/licenses/bricolage-OFL.txt
-app/src/main/assets/licenses/manrope-OFL.txt
+# Local copies of built APKs
+APK/
 APK-v*/
 
 .toolchain/
@@ -25,3 +22,5 @@ signing/
 *.jks
 *.keystore
 *.p12
+secrets.ps1
+*.jks.b64

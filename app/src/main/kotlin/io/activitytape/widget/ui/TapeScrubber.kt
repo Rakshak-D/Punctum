@@ -66,7 +66,7 @@ fun TapeScrubber(
     LaunchedEffect(arrival) { if (arrival > 0 && !reduce) { pulse.snapTo(0f); pulse.animateTo(1f, tween(1400, easing = FastOutSlowInEasing)) } }
 
     val latest = activity.latest
-    val desc = "Activity tape, last $cols days. Selected ${selected.format(LONG)}: ${activity.count(selected)} commits. Swipe sideways to change day."
+    val desc = "Commit tape, last $cols days. Selected ${selected.format(LONG)}: ${activity.count(selected)} commits. Swipe sideways to change day."
 
 
     androidx.compose.foundation.layout.Box(
@@ -135,7 +135,7 @@ fun TapeScrubber(
                     newestAt?.let { (ci, t) ->
                         val p = pulse.value
                         drawCircle(c.accent, unit * (0.64f + 1.6f * p), Offset(cx(ci), cy(t)), alpha = if (p < 1f) (1f - p) * 0.9f else 0.0f, style = Stroke(1.4.dp.toPx()))
-                        if (latest != null && activity.snapshot.fetchedMs - latest.epochMs < 3 * 3_600_000L) drawCircle(c.accent, unit * 0.64f, Offset(cx(ci), cy(t)), style = Stroke(1.2.dp.toPx()))
+                        if (activity.snapshot.fetchedMs - latest.epochMs < 3 * 3_600_000L) drawCircle(c.accent, unit * 0.64f, Offset(cx(ci), cy(t)), style = Stroke(1.2.dp.toPx()))
                     }
                 }
             },
