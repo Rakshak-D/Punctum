@@ -7,6 +7,9 @@ mkdir -p evidence/shots
 
 # The CI emulator renders in software. Keep the same layout in dp (720 px / 280 dpi = 1080 px / 420 dpi = 411 dp wide)
 # but draw 2.25x fewer pixels, so frames take tens of milliseconds instead of seconds.
+# A slow runner can make System UI itself stop responding, and its dialog then covers the app and swallows the gestures.
+# Set before the size change: that configuration change is when Android reads it.
+adb shell settings put global hide_error_dialogs 1
 adb shell wm size 720x1600
 adb shell wm density 280
 adb shell settings put global window_animation_scale 0
