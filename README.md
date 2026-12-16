@@ -22,10 +22,10 @@ The launcher and app captures above come from the signed release build on an And
 
 **Widget (the primary product)**
 
-- Four layouts chosen from the size the launcher actually gives it: strip, small, wide, tall. On Android 12+ it supplies a size map so the launcher picks the layout itself; on older versions the widget re-renders when it is resized.
+- Four layouts chosen from the size the launcher actually gives it: strip, small, wide, tall. On Android 12+ it supplies a size map so the launcher picks the layout itself; on older versions it supplies one render per screen orientation and redraws when resized. The smallest sizes drop the month ticks and labels before they shrink the commit count.
 - Tap a day column to select that day. The big numeral, the date, the range line and the commit list all follow. Tap the same column again, or wait 20 minutes, to return to today. Selection is per widget.
-- Tall layout: a scrollable list of that day's commits. Tapping a row opens that commit on github.com (only `https://github.com` links are accepted).
-- The sync control shows the last sync time, *SYNCING* while it runs, and *RETRY* if the last attempt failed. A widget with no data says so rather than showing zeros.
+- Tall layout: a scrollable list of that day's commits. Tapping a row opens that commit on github.com (only `https://github.com` links are accepted). On Android 12+ the list holds the 30 newest commits of the day and says how many more there are; the big number opens the app on all of them.
+- The sync control shows the last sync time, *SYNCING* while it runs, and *RETRY* if the last attempt failed or you asked for one with no network. A widget with no data says so rather than showing zeros. It redraws after midnight IST, so *today* moves on without waiting for a sync.
 - Light and dark follow the system. The paper is drawn with real transparent holes, so it follows any wallpaper. Four accent palettes (`wallpaper`, `ember`, `moss`, `orchid`, `signal`) in settings; `wallpaper` takes its colours from the system on Android 12+.
 - Font scaling is honoured up to 1.3x; larger values are clamped so the numerals never clip.
 
@@ -73,7 +73,7 @@ Nothing is invented. Every figure is derived from commits fetched from GitHub; t
 ## Honest limits
 
 - **RemoteViews cannot do everything.** The widget cannot swipe, scrub continuously or run arbitrary animations; Android only allows taps, a scrolling list and view flipping there. The widget's interaction is therefore tap-to-select, and the *scrubbing* lives in the app. The "glow" on a fresh commit is part of the drawn image, not an animation.
-- **The tape is a bitmap.** To get real transparent holes and a custom variable font inside RemoteViews, the paper and numerals are drawn to bitmaps. The widget re-renders on size change, selection change and sync. Screen-reader users get a text description of the selected day on the widget.
+- **The tape is a bitmap.** To get real transparent holes and a custom variable font inside RemoteViews, the paper and numerals are drawn to bitmaps. The widget re-renders on size change, selection change, sync and the change of day. Screen-reader users get a text description of the selected day on the widget.
 - **Widget-picker preview** is a rendered image built from sample data (picker previews cannot show live data). It is the only place sample numbers appear.
 - **GitHub search is not instant.** A commit can take some minutes to appear in search results, and each query returns at most 1000 results. Very heavy days (more than about 1000 commits in the window) will under-count; the app does not hide that, but it cannot fix it without a token.
 - **Public, default-branch commits only.** Commits on other branches, in private repositories, or authored with an email not linked to the account are not counted.
@@ -82,25 +82,29 @@ Nothing is invented. Every figure is derived from commits fetched from GitHub; t
 
 ## Tests that were actually run
 
-Run on the final tree, on a Pixel 7 profile Android 14 (API 34, x86_64) emulator using the host GPU:
+For 2.0.1, on the signed APK built from commit `bc674f3` (run 49838319908). Everything here ran on emulators. **Nothing has been tested on a physical phone.**
 
 | Check | Result |
 |---|---|
-| Unit tests (`:app:testDebugUnitTest`): IST day grouping, streaks, week comparison, windows, sync engine and merge, search paging and rate-limit handling, persistence, a static widget-layout guard that fails on any view class RemoteViews cannot inflate | **25 run, 0 failed** |
-| Lint (`:app:lintDebug`, and lint-vital during `assembleRelease`) | **0 errors.** Warnings remain (outdated dependency versions, `UseKtx`, `UnusedAttribute`, `ObsoleteSdkInt`) |
-| Instrumented tests (`:app:connectedDebugAndroidTest`) | **15 run, 0 failed, 0 skipped** |
-| Real launcher (Pixel Launcher on the emulator) | Widget shows in the picker with name, size and preview; pins without "Can't load widget"; renders real data; tap selects a day; dark mode; resized with the launcher's own handles from the tall layout to a short wide one |
-| Data accuracy | `tools/verify-counts.py` recomputes today / 7 d / previous 7 d / 30 d / active days / streak directly from the GitHub API in IST. It matched the app on every figure (3 / 85 / 21 / 408 / 26 / 11 d, +305%) on 2026-12-15 |
-| Install and upgrade | v10 installed, synced real data, then v11 (same key) installed over it with `adb install -r`: succeeded, data kept, no crash |
-| Release signature | `apksigner verify`: verified (v2 scheme), signer `CN=Punctum, OU=Android, O=Punctum` |
-| Same suites on GitHub Actions (software-rendered Android 14 emulator, no GPU) | **25 unit and 15 instrumented tests, 0 failed, 0 skipped** (run 49651603165 on commit `10c97e8`, the final code). Earlier runs on this branch failed or hung while the CI problems below were found and fixed |
+| Unit tests: IST day grouping, streaks, week comparison, windows, sync engine and merge, search paging and rate limits, persistence, and a guard against views RemoteViews cannot inflate | **25 run, 0 failed** |
+| Lint (`:app:lintDebug`) | **No issues** |
+| Instrumented tests, GitHub Actions, Android 14 (API 34) emulator | **21 of 21**, 0 skipped, no crash lines |
+| Instrumented tests, GitHub Actions, API 37.0 automated-test-device emulator | **21 of 21**, 0 skipped, no crash lines |
+| Signed APK | One signer, the 2.0.0 certificate (under [Install](#install)); `io.activitytape.widget` 2.0.1 (11); SHA-256 `f2fad93b6bcb57e2e6345879dde86448e0494ed9c65dc42f7acf170d4a9e5d25` |
+| Upgrade from the 2.0.0 APK to that signed APK (API 34 emulator, Pixel Launcher) | Cached data and settings byte-identical, widget kept its id and place, no crash |
+| The 2.0.0 tall-widget crash | Reproduced on 2.0.0 (18,855,648 bytes of bitmaps against a 15,552,000 limit); the same size renders after the upgrade |
+| Widget on the launcher, same emulator | Short, wide, 2 x 2 and full height; five rounds of resizing (no errors, app memory 75-86 MB with no upward trend); day selection; opening the app on the selected day; refresh with no network; dark mode; holes showing the wallpaper; launcher restart; device reboot; the day changing at midnight IST |
+| Data accuracy (last run on 2.0.0, 2026-12-15; the sync code has not changed) | `tools/verify-counts.py` recomputed today, 7 and 30 day, previous week, active days and streak from the GitHub API and matched the app on every figure |
 
-The 15 instrumented tests are:
+The 21 instrumented tests:
 
-- **Widget (9):** the gallery in four sizes and light/dark; every palette; inflation with real controls and the correct state; selecting a day changes the widget; a stale selection reverts to today; no-data, error and syncing states; a zero-commit day and very large counts; all launcher size shapes; and a regression test for the portrait/landscape size pairing that once made the launcher stretch the widget.
-- **App (6, driven with UiAutomator):** seeded numbers and nothing invented; scrubbing moves the selected day and the commit list; every tab opens with its own content; theme setting persists; hiding a repository changes the statistics; and the frame-time test below.
+- **Widget rendering (9):** the gallery at full and cramped sizes in light and dark; every palette; inflation with real controls and the correct state; day selection and its expiry; no-data, error and syncing states; a zero-commit day and very large counts; all launcher size shapes; the portrait/landscape pairing that once stretched the widget.
+- **Widget audit (6):** the bitmap limit on a really bound widget; a 1,000-commit day; the midnight redraw; refresh with no network; one render per orientation before Android 12; and a sweep of 13 widths by 20 heights, two font scales and five states checking that the count is legible and nothing overlaps.
+- **App (6, driven with UiAutomator):** seeded numbers and nothing invented; scrubbing; every tab; the theme setting; hiding a repository; frame times.
 
-Every instrumented test runs inside a sandbox: an offline HTTP fake replaces GitHub, and the user's own account, theme, palette and cached data are saved first and restored afterwards.
+Every instrumented test runs in a sandbox: an offline fake replaces GitHub, and the account, theme, palette and cached data are saved first and restored afterwards.
+
+**Not tested:** a physical phone; Android 8-11 (the pre-12 code paths are only exercised by calling them on newer emulators); launchers other than Pixel Launcher; TalkBack.
 
 ### Scrub responsiveness
 
@@ -111,19 +115,36 @@ Dragging across the tape was the reported sluggishness. The cause was the hero n
 | Before the fix, frame p50 | about 65 ms | about 23-28 ms |
 | After the fix, frame p50 (adb gfxinfo) | about 25 ms | about 18 ms |
 | After the fix, in the instrumented test (FrameMetrics total duration), local host-GPU emulator | 17.7 ms | 25.3 ms |
-| Same test on GitHub Actions (software rendering, 720 x 1600), final run | 186 ms | 360 ms |
+| Same test on GitHub Actions (software rendering, 720 x 1600), 2.0.1, API 34 | 167 ms | 186 ms |
 
 These emulator durations include the wait for vsync, so they are not frame rates and every row is above 16.7 ms. The claim I can support is relative: **scrubbing now costs about the same as scrolling a list**, and the test asserts that (scrub p50 <= 2 x scroll p50 + 8 ms), failing when no frames were captured instead of passing vacuously. **I have not measured on a physical phone.**
 
-## Download the signed APK
+## Install
+
+Punctum needs Android 8.0 (API 26) or newer. It is not on a store and there is no public release: you install the APK that CI signs.
+
+### 1. Download the signed APK
 
 1. Open the latest green run on `main`: <https://github.com/Rakshak-D/Punctum/actions/workflows/build.yml?query=branch%3Amain>.
-2. Under **Artifacts**, download **Punctum-signed-APK** (kept for 90 days). It holds `Punctum.apk`, `SHA256SUMS`, the package identity and the certificate report.
-3. Check the file: `Get-FileHash Punctum.apk -Algorithm SHA256` must match `SHA256SUMS`, and `apksigner verify --print-certs Punctum.apk` must show `1f0a5985e00dc908df214f7a94e37d5fb3686fcb3a11416f0c29343304f8cad5`.
+2. Under **Artifacts**, download **Punctum-signed-APK** (kept for 90 days) and unzip it. It holds `Punctum.apk`, `SHA256SUMS`, the package identity and the certificate report.
 
 With the GitHub CLI: `gh run download <run-id> -R Rakshak-D/Punctum -n Punctum-signed-APK`.
 
-This is a build artifact, not a public release; there is no GitHub Release.
+### 2. Check it
+
+- `Get-FileHash Punctum.apk -Algorithm SHA256` must match `SHA256SUMS`.
+- `apksigner verify --print-certs Punctum.apk` must show certificate SHA-256 `1f0a5985e00dc908df214f7a94e37d5fb3686fcb3a11416f0c29343304f8cad5`.
+
+### 3. Install or upgrade
+
+- **From a computer:** with USB debugging on, `adb install -r Punctum.apk`.
+- **On the phone:** copy the APK across, open it, and allow your file manager to install unknown apps when asked.
+- **Upgrading from 2.0.0** installs over the top. Do not uninstall first: that would delete your settings and cached history.
+- **Coming from 1.x (Activity Tape):** uninstall it once, see below.
+
+### 4. Add the widget
+
+Long-press an empty part of the home screen, choose **Widgets**, find **Punctum** and drag it out. Long-press the placed widget to resize it. You can also pin it from the app's settings.
 
 ## Build, sign, install
 

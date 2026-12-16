@@ -31,6 +31,33 @@ Kotlin 2.5.0 with AGP 9.5 is newer than the combinations in Kotlin's published c
 
 Still deprecated and suppressed on purpose: the value-based `BasicTextField` in settings (moving to `TextFieldState` changes input handling) and `notifyAppWidgetViewDataChanged` (still how a list widget refreshes below API 31).
 
+### Widget audit
+
+After the tall-widget crash (under Lessons), the rest of the widget was audited. The tests were written first and run against the old code (commit `52093ef`, run 49828842244): five failed, one per group of defects below. All of these shipped in 2.0.0.
+
+| Defect | Fix |
+|---|---|
+| Small widgets under 150 dp tall showed no commit count | A compact arrangement: shorter tape, label beside the number, no month axis |
+| Tall widgets under about 224 dp cut off the tape and its axis, with a sliver of a list | Shorter tape; no list until a row fits |
+| "SYNCING" and "RETRY" printed over the date on short widgets; narrow ledgers and large fonts collided | Status outranks the date; labels shorten or shrink to fit |
+| A 1,000-commit day made a 2.6 MB update, more than one binder transaction carries | 30 rows, then "N more" |
+| "Today" stayed on yesterday until the next sync | An inexact, non-waking alarm redraws after midnight IST |
+| A refresh with no network showed "SYNCING" until one appeared | It says "RETRY"; the sync still runs when the network returns |
+| Before Android 12 the smaller render was used in both orientations | One render per orientation |
+| A sync thread and a tap could render at once and leave the older state up | `render` is synchronised (found by reading the code, never reproduced) |
+
+### Qualification
+
+Qualified build: run 49838319908, commit `bc674f3`, `Punctum.apk` SHA-256 `f2fad93b6bcb57e2e6345879dde86448e0494ed9c65dc42f7acf170d4a9e5d25`. A later commit's APK has a different checksum, because the build records its commit id inside.
+
+- 25 unit tests, lint clean, 21 of 21 instrumented tests on each of API 34 and API 37.0.
+- Upgraded 2.0.0 to the CI-signed APK with the widget still at the crashing size: data files byte-identical, widget id kept, rendered correctly.
+- Launcher checks on the API 34 emulator are listed in the README.
+- Not done: any physical phone, Android 8-11, other launchers, TalkBack.
+- No public release was made.
+
+Two things noticed and left alone: before Android 12 the commit rows ignore the chosen palette, and in a mid-height widget the last visible row of the list is cut off until you scroll.
+
 ### Lessons
 
 - **A green check is not proof.** When instrumentation crashed on the Android 17 emulator, Gradle reported `BUILD SUCCESSFUL` and wrote one failed pseudo-test. The workflow only rejected an empty result set, so the job passed. `tools/check-instrumented.py` now requires every `@Test` in the sources to have run and passed. The run that would have signed on that false result was cancelled before it produced any artifact.
