@@ -68,8 +68,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # 34 is the long-standing baseline; 37.0 is the targetSdk, where its behaviour changes apply.
-        api-level: [34, '37.0']
+        include:
+          - api-level: 34 # the long-standing baseline
+            target: google_apis
+          # 37 is the targetSdk, where its behaviour changes apply. The full Android 17 emulator images abort in
+          # surfaceflinger whenever a graphics buffer is read back, so this leg uses the automated-test-device image.
+          - api-level: '37.0'
+            target: google_atd
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -106,7 +111,7 @@ jobs:
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
           api-level: ${{ matrix.api-level }}
-          target: google_apis
+          target: ${{ matrix.target }}
           arch: x86_64
           profile: pixel_7
           cores: 4

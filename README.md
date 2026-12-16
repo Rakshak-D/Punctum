@@ -144,7 +144,7 @@ gradle :app:testDebugUnitTest :app:lintDebug :app:assembleRelease
 `.github/workflows/build.yml` runs on every push and pull request:
 
 1. **build**: unit tests, lint, release APK and package-identity check. Uploads **Punctum-unsigned-APK** and the reports. No secrets are available to it.
-2. **emulator** (twice, API 34 and API 37): frees disk space, boots the emulator, runs `connectedDebugAndroidTest` through `tools/ci-emulator.sh`. `tools/check-instrumented.py` then fails the job unless every `@Test` in the sources ran and passed.
+2. **emulator** (twice: API 34 on a Google APIs image, API 37 on an automated-test-device image): frees disk space, boots the emulator, runs `connectedDebugAndroidTest` through `tools/ci-emulator.sh`. `tools/check-instrumented.py` then fails the job unless every `@Test` in the sources ran and passed.
 3. **sign**: only on `main`, and only after all the jobs above pass. It downloads the unsigned APK, signs it with `apksigner`, refuses any certificate other than the 2.0.0 one, and uploads **Punctum-signed-APK**. It checks out no code and runs no Gradle.
 
 Who can use the key:

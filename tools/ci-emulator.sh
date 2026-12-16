@@ -12,6 +12,8 @@ adb shell wm density 280
 adb shell settings put global window_animation_scale 0
 adb shell settings put global transition_animation_scale 0
 adb shell settings put global animator_duration_scale 0
+# Automated-test images switch drawing off; the frame-time test needs real frames. No effect on other images.
+adb shell setprop debug.hwui.drawing_enabled 1
 
 gradle --no-daemon --console=plain :app:connectedDebugAndroidTest \
   -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true 2>&1 | tee instrumented.log
