@@ -99,11 +99,21 @@ class PunctumWidget : AppWidgetProvider() {
             val opts = manager.getAppWidgetOptions(id)
             val sizes = sizesFor(opts)
             android.util.Log.i("PunctumWidget", "render id=$id sizes=${sizes.joinToString { "${it.width.toInt()}x${it.height.toInt()}" }} opts=min ${opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH)}x${opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT)} max ${opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH)}x${opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT)}")
-            val views = if (Build.VERSION.SDK_INT >= 31) {
-                RemoteViews(sizes.associateWith { build(c, id, it.width, it.height, m) })
-            } else build(c, id, sizes.first().width, sizes.first().height, m)
-            manager.updateAppWidget(id, views)
+            // Android rejects an update whose bitmaps exceed about 1.5 screens of 32-bit pixels. Several very large sizes at once
+            // (a foldable, say) can still reach that, so draw those at a lower resolution rather than crash.
+            for (scale in RENDER_SCALES) try {
+                val views = if (Build.VERSION.SDK_INT >= 31) {
+                    RemoteViews(sizes.associateWith { build(c, id, it.width, it.height, m, scale) })
+                } else build(c, id, sizes.first().width, sizes.first().height, m, scale)
+                manager.updateAppWidget(id, views)
+                return
+            } catch (e: IllegalArgumentException) {
+                if (!e.message.orEmpty().contains("bitmap memory")) throw e
+                android.util.Log.w("PunctumWidget", "widget $id is too large to draw at scale $scale", e)
+            }
         }
+
+        private val RENDER_SCALES = floatArrayOf(1f, 0.75f, 0.5f, 0.35f)
 
         /**
          * The sizes this widget will actually be drawn at. Android reports OPTION_APPWIDGET_MIN_WIDTH / MAX_HEIGHT as the
@@ -126,8 +136,8 @@ class PunctumWidget : AppWidgetProvider() {
 
         private fun nightNow(c: Context) = c.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
 
-        fun build(c: Context, id: Int, wDp: Float, hDp: Float, m: WidgetModel): RemoteViews {
-            val density = c.resources.displayMetrics.density
+        fun build(c: Context, id: Int, wDp: Float, hDp: Float, m: WidgetModel, scale: Float = 1f): RemoteViews {
+            val density = c.resources.displayMetrics.density * scale
             val kind = Kind.of(wDp, hDp)
             val art = TapeArt(c, density, c.resources.configuration.fontScale).render(kind, wDp, hDp, m)
             val geo = art.geo
@@ -137,8 +147,10 @@ class PunctumWidget : AppWidgetProvider() {
             rv.setImageViewBitmap(R.id.layer_accent, art.accent)
             applyPalette(c, rv)
 
+            // The geometry is in bitmap pixels; view padding is in screen pixels.
+            fun screenPx(v: Float) = (v / scale).toInt().coerceAtLeast(0)
             fun place(viewId: Int, r: android.graphics.RectF) =
-                rv.setViewPadding(viewId, r.left.toInt().coerceAtLeast(0), r.top.toInt().coerceAtLeast(0), (geo.w - r.right).toInt().coerceAtLeast(0), (geo.h - r.bottom).toInt().coerceAtLeast(0))
+                rv.setViewPadding(viewId, screenPx(r.left), screenPx(r.top), screenPx(geo.w - r.right), screenPx(geo.h - r.bottom))
 
             val a = m.activity
             val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE

@@ -37,7 +37,7 @@ class WidgetModel(
 /** Where everything landed, in pixels, so click targets sit exactly over the artwork. */
 class Geo(val kind: Kind, val w: Int, val h: Int, val days: List<LocalDate>, val tape: RectF, val hero: RectF, val sync: RectF?, val list: RectF?)
 
-/** paper: opaque sheet with real holes. ink/accent: alpha masks that the launcher tints. */
+/** Alpha masks that the launcher tints. paper: the opaque sheet with real holes; ink and accent: what is printed on it. */
 class Art(val paper: Bitmap, val ink: Bitmap, val accent: Bitmap, val geo: Geo)
 
 private val DATELINE = DateTimeFormatter.ofPattern("EEE d MMM", Locale.ENGLISH)
@@ -50,7 +50,8 @@ class TapeArt(context: Context, private val density: Float, fontScale: Float) {
     private val fs = min(fontScale, 1.3f)
     private val display: Typeface = context.resources.getFont(R.font.fraunces)
     private val mono: Typeface = context.resources.getFont(R.font.jetbrains_mono)
-    private val radius = if (android.os.Build.VERSION.SDK_INT >= 31) context.resources.getDimension(android.R.dimen.system_app_widget_background_radius) else 24f * density
+    // [density] is lower than the display's when a very large widget is drawn at reduced resolution, so scale the system's pixel radius to match.
+    private val radius = if (android.os.Build.VERSION.SDK_INT >= 31) context.resources.getDimension(android.R.dimen.system_app_widget_background_radius) * (density / context.resources.displayMetrics.density) else 24f * density
 
     private fun dp(v: Float) = v * density
     private fun sp(v: Float) = v * density * fs
@@ -67,7 +68,7 @@ class TapeArt(context: Context, private val density: Float, fontScale: Float) {
 
     fun render(kind: Kind, wDp: Float, hDp: Float, m: WidgetModel): Art {
         val w = (wDp * density).roundToInt().coerceAtLeast(8); val h = (hDp * density).roundToInt().coerceAtLeast(8)
-        val paper = createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val paper = createBitmap(w, h, Bitmap.Config.ALPHA_8)
         val ink = createBitmap(w, h, Bitmap.Config.ALPHA_8)
         val accent = createBitmap(w, h, Bitmap.Config.ALPHA_8)
         val cp = Canvas(paper); val ci = Canvas(ink); val ca = Canvas(accent)
