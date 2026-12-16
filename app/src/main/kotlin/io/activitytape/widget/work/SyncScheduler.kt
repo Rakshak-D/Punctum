@@ -1,6 +1,8 @@
 package io.activitytape.widget.work
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import androidx.work.*
 import io.activitytape.widget.app
 import io.activitytape.widget.data.SyncEngine
@@ -19,11 +21,26 @@ object SyncScheduler {
         wm.enqueueUniquePeriodicWork("periodic", ExistingPeriodicWorkPolicy.UPDATE, req)
     }
 
-    /** Foreground or widget-initiated refresh. Replaces nothing that is already running. */
-    fun syncNow(c: Context) {
-        c.app().repository.markQueued()
+    /**
+     * Foreground or widget-initiated refresh. Replaces nothing that is already running. Without a network the work waits
+     * for one, so nothing claims to be syncing; a refresh the user asked for says why.
+     */
+    fun syncNow(c: Context, userAsked: Boolean = false) {
+        val repository = c.app().repository
+        if (hasNetwork(c)) repository.markQueued() else if (userAsked) repository.markOffline()
         WorkManager.getInstance(c).enqueueUniqueWork("now", ExistingWorkPolicy.KEEP,
             OneTimeWorkRequestBuilder<SyncWorker>().setConstraints(net).build())
+    }
+
+    /**
+     * Whether the device has any internet-capable network. Not `activeNetwork`, which is also null while Android blocks a
+     * background app's traffic, and would report a tap on the widget as offline.
+     */
+    private fun hasNetwork(c: Context): Boolean {
+        c.app().networkCheck?.let { return it() }
+        val connectivity = c.getSystemService(ConnectivityManager::class.java)
+        @Suppress("DEPRECATION")
+        return connectivity.allNetworks.any { connectivity.getNetworkCapabilities(it)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true }
     }
 
     /** Follow-up that deepens history one chunk at a time, outside the search rate-limit window. */

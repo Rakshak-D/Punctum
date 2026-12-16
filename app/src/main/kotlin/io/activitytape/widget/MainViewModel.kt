@@ -30,7 +30,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     val snapshot: StateFlow<Snapshot?> = repo.snapshot
 
-    fun syncNow() = SyncScheduler.syncNow(app)
+    fun syncNow() = SyncScheduler.syncNow(app, userAsked = true)
     fun setLogin(login: String) = repo.changeLogin(login)
     fun setTheme(v: String) { app.settings.theme = v }
     fun setPalette(v: String) { app.settings.palette = v; PunctumWidget.updateAll(app) }

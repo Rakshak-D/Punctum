@@ -97,11 +97,18 @@ class TapeArt(context: Context, private val density: Float, fontScale: Float) {
         val tapeL = pad + (if (leftZone > 0) leftZone + dp(8f) else 0f)
         val tapeR = W - pad
         val headerTall = dp(104f)
+        // Below this a small widget has no room for the month axis or a label under the number.
+        val squat = kind == Kind.SMALL && H < dp(150f)
         val tape = when (kind) {
             Kind.STRIP -> RectF(tapeL, pad, tapeR, H - pad)
             Kind.WIDE -> RectF(tapeL, pad, tapeR, H - pad - axisH)
-            Kind.SMALL -> { val th = dp(40f); val b = H - pad - axisH + dp(2f); RectF(tapeL, b - th, tapeR, b) }
-            Kind.TALL -> { val top = pad + headerTall + dp(8f); RectF(tapeL, top, tapeR, top + dp(76f)) }
+            Kind.SMALL -> {
+                val th = if (squat) min(dp(40f), H * 0.28f) else dp(40f)
+                val b = if (squat) H - pad else H - pad - axisH + dp(2f)
+                RectF(tapeL, b - th, tapeR, b)
+            }
+            // The shortest tall widgets get a shorter tape, so it and its axis stay on the sheet.
+            Kind.TALL -> { val top = pad + headerTall + dp(8f); RectF(tapeL, top, tapeR, top + min(dp(76f), H - top - axisH - dp(6f))) }
         }
         val cols = min(30, max(10, (tape.width() / dp(8.5f)).toInt()))
         val days = (cols - 1 downTo 0).map { m.today.minusDays(it.toLong()) }
@@ -137,7 +144,7 @@ class TapeArt(context: Context, private val density: Float, fontScale: Float) {
             if (di >= 0 && m.fetchedMs - c.epochMs < 3 * 3_600_000L)
                 ca.drawCircle(cx(di), cy(trackOf(c.hour)), unit * 0.64f, Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = Color.WHITE; strokeWidth = dp(1.2f) })
         }
-        if (kind != Kind.STRIP) {      // month ticks under the tape
+        if (kind != Kind.STRIP && !squat) {      // month ticks under the tape
             val lp = caps(8f, color = Color.argb(140, 255, 255, 255))
             // Month starts become ticks; the oldest column is labelled only if it does not crowd the first month tick.
             val ticks = ArrayList<Pair<Float, String>>()
@@ -172,6 +179,13 @@ class TapeArt(context: Context, private val density: Float, fontScale: Float) {
             val full = dateline(m.selected)
             return if (paint.measureText(full) <= maxW) full else "${m.selected.dayOfMonth} ${m.selected.format(MONTH).uppercase()}"
         }
+        /** Shrinks [paint] until [s] is no wider than [maxW]. */
+        fun fit(paint: Paint, s: String, maxW: Float) = paint.apply { val tw = measureText(s); if (tw > maxW && tw > 0) textSize *= maxW / tw }
+        /** The date, when what is left of the line holds it. A status word takes precedence over it. */
+        fun date(baseline: Float, maxW: Float) {
+            val p = caps(9f); val s = fittedDate(p, maxW)
+            if (p.measureText(s) <= maxW) ci.text(s, pad, baseline, p)
+        }
 
         // ---------- the sync control ----------
         fun syncText() = when {
@@ -181,10 +195,14 @@ class TapeArt(context: Context, private val density: Float, fontScale: Float) {
             m.error.isNotEmpty() -> "RETRY"
             else -> HM.format(Instant.ofEpochMilli(m.fetchedMs))
         }
-        fun sync(x: Float, baseline: Float, right: Boolean, iconOnly: Boolean = false): RectF {
-            val label = if (iconOnly && !(m.loading || m.error.isNotEmpty() || noData)) "" else syncText(); val warn = !m.loading && (m.error.isNotEmpty() || noData)
-            val lp = caps(9.5f, if (right) Paint.Align.RIGHT else Paint.Align.LEFT, if (warn) Color.WHITE else SOFT)
-            val tw = lp.measureText(label); val ic = dp(10f)
+        fun syncLabel(iconOnly: Boolean) = if (iconOnly && !(m.loading || m.error.isNotEmpty() || noData)) "" else syncText()
+        /** How much of a line the sync control takes: its icon, plus the gap and word when it shows one. */
+        fun syncWidth(iconOnly: Boolean) = syncLabel(iconOnly).let { if (it.isEmpty()) 0f else caps(9.5f).measureText(it) + dp(6f) } + dp(10f)
+        fun sync(x: Float, baseline: Float, right: Boolean, iconOnly: Boolean = false, maxW: Float = Float.MAX_VALUE): RectF {
+            val label = syncLabel(iconOnly); val warn = !m.loading && (m.error.isNotEmpty() || noData)
+            val ic = dp(10f)
+            val lp = fit(caps(9.5f, if (right) Paint.Align.RIGHT else Paint.Align.LEFT, if (warn) Color.WHITE else SOFT), label, maxW - ic - dp(6f))
+            val tw = lp.measureText(label)
             val textX = if (right) x else x + ic + dp(6f)
             (if (warn) ca else ci).text(label, textX, baseline, lp)
             val iconCx = if (right) x - tw - dp(6f) - ic / 2 else x + ic / 2
@@ -197,35 +215,46 @@ class TapeArt(context: Context, private val density: Float, fontScale: Float) {
         var hero: RectF; var syncRect: RectF? = null; var list: RectF? = null
         when (kind) {
             Kind.STRIP -> {
-                ci.text(if (m.isToday) "TODAY" else "${m.selected.dayOfMonth} ${m.selected.format(MONTH).uppercase()}", pad, pad + sp(8f), caps(7.5f))
-                numeral(pad, pad + sp(13f), H - pad, leftZone - dp(4f))
+                val day = if (m.isToday) "TODAY" else "${m.selected.dayOfMonth} ${m.selected.format(MONTH).uppercase()}"
+                ci.text(day, pad, pad + sp(8f), fit(caps(7.5f), day, leftZone + dp(4f)))
+                val top = pad + sp(13f)
+                numeral(pad, top, max(H - pad, top + dp(12f)), leftZone - dp(4f))
                 hero = RectF(0f, 0f, tapeL - dp(4f), H)
             }
             Kind.SMALL -> {
                 val base = pad + sp(9f)
                 val narrow = W < dp(150f)
-                val dp9 = caps(9f)
-                ci.text(fittedDate(dp9, W - 2 * pad - dp(if (narrow) 26f else 66f)), pad, base, dp9)
+                date(base, W - 2 * pad - syncWidth(narrow) - dp(16f))
                 syncRect = sync(W - pad, base, true, iconOnly = narrow)
-                val numBottom = tape.top - dp(24f)
-                numeral(pad, base + dp(8f), numBottom, W * 0.56f)
-                ci.text(unitLabel, pad, numBottom + dp(13f), caps(8f))
+                if (squat) {
+                    // The label moves beside the number, if there is room for it at all.
+                    val numBottom = tape.top - dp(8f)
+                    numeral(pad, base + dp(6f), numBottom, W * 0.56f)
+                    val word = if (noData) "NO DATA" else "COMMITS"
+                    val lp = caps(8f); val x = number.right + dp(8f)
+                    if (x + lp.measureText(word) <= W - pad) ci.text(word, x, numBottom, lp)
+                } else {
+                    val numBottom = tape.top - dp(24f)
+                    numeral(pad, base + dp(8f), numBottom, W * 0.56f)
+                    ci.text(unitLabel, pad, numBottom + dp(13f), fit(caps(8f), unitLabel, W - 2 * pad))
+                }
                 hero = RectF(0f, syncRect.bottom, W, tape.top - dp(4f))
             }
             Kind.WIDE -> {
                 val base = pad + sp(9f)
                 // Short widgets move sync up beside the date as a bare icon so the numeral gets the room.
                 val compact = H < dp(150f)
-                val dp9 = caps(9f)
-                ci.text(fittedDate(dp9, if (compact) leftZone - dp(24f) else leftZone), pad, base, dp9)
+                date(base, if (compact) leftZone - syncWidth(true) - dp(14f) else leftZone)
                 val numBottom = if (compact) H - pad - dp(15f) else H - pad - dp(40f)
                 numeral(pad, base + dp(10f), numBottom, leftZone)
-                ci.text(unitLabel, pad, numBottom + dp(14f), caps(8f))
+                // "COMMITS TODAY" can be wider than the column, so drop a word before shrinking.
+                val word = if (caps(8f).measureText(unitLabel) <= leftZone || !m.isToday || noData) unitLabel else "TODAY"
+                ci.text(word, pad, numBottom + dp(14f), fit(caps(8f), word, leftZone))
                 if (compact) {
-                    syncRect = sync(pad + leftZone, base, true, iconOnly = true)
+                    syncRect = sync(pad + leftZone, base, true, iconOnly = true, maxW = leftZone)
                     hero = RectF(0f, syncRect.bottom, tapeL - dp(4f), H)
                 } else {
-                    syncRect = sync(pad, numBottom + dp(31f), false)
+                    syncRect = sync(pad, numBottom + dp(31f), false, maxW = leftZone)
                     hero = RectF(0f, 0f, tapeL - dp(4f), syncRect.top)
                 }
             }
@@ -236,20 +265,32 @@ class TapeArt(context: Context, private val density: Float, fontScale: Float) {
                 val top = base + dp(8f); val numBottom = tape.top - dp(26f)
                 numeral(pad, top, numBottom, W * 0.34f)
                 ci.text(unitLabel, pad, numBottom + dp(14f), caps(8.5f))
-                val lx = W * 0.50f; val rx = W - pad
+                val rx = W - pad
                 val gap = (numBottom + dp(14f) - top) / 3f
-                ledger(a).forEachIndexed { i, r ->
+                val rows = ledger(a)
+                val lab = caps(8.5f)
+                val vp = type(sp(15f), display, Paint.Align.RIGHT, variation = "'wght' 520, 'opsz' 36, 'SOFT' 100, 'WONK' 0")
+                val dpct = type(sp(9.5f), mono, Paint.Align.RIGHT)
+                // The ledger starts half way across. On narrow widgets it moves left, then gives up the percentage, then shrinks.
+                val minX = pad + W * 0.34f + dp(8f)
+                fun reserve(r: Row, delta: Boolean) = if (delta && r.delta != null) max(dp(40f), dpct.measureText(r.delta) + dp(6f)) else 0f
+                fun room(delta: Boolean) = rows.minOf { (rx - minX - dp(6f) - reserve(it, delta)) / (lab.measureText(it.label) + vp.measureText(it.value)) }
+                val withDelta = room(true) >= 1f
+                val shrink = min(1f, room(withDelta))
+                lab.textSize *= shrink; vp.textSize *= shrink
+                val lx = max(minX, min(W * 0.50f, rx - rows.maxOf { lab.measureText(it.label) + dp(6f) + vp.measureText(it.value) + reserve(it, withDelta) }))
+                rows.forEachIndexed { i, r ->
                     val y = top + gap * (i + 0.74f)
-                    val lab = caps(8.5f); ci.text(r.label, lx, y, lab)
-                    val vp = type(sp(15f), display, Paint.Align.RIGHT, variation = "'wght' 520, 'opsz' 36, 'SOFT' 100, 'WONK' 0")
-                    val reserve = if (r.delta != null) dp(40f) else 0f
-                    ci.text(r.value, rx - reserve, y, vp)
-                    r.delta?.let { ca.text(it, rx, y, type(sp(9.5f), mono, Paint.Align.RIGHT)) }
-                    var dx = lx + lab.measureText(r.label) + dp(6f); val stop = rx - reserve - vp.measureText(r.value) - dp(6f)
+                    ci.text(r.label, lx, y, lab)
+                    val right = rx - reserve(r, withDelta)
+                    ci.text(r.value, right, y, vp)
+                    if (withDelta) r.delta?.let { ca.text(it, rx, y, dpct) }
+                    var dx = lx + lab.measureText(r.label) + dp(6f); val stop = right - vp.measureText(r.value) - dp(6f)
                     val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = FAINT }
                     while (dx < stop) { ci.drawCircle(dx, y - dp(2f), dp(0.7f), dot); dx += dp(4f) }
                 }
-                list = RectF(pad - dp(4f), tape.bottom + axisH + dp(10f), W - pad + dp(4f), H - pad)
+                // Shorter than one row is a clipped sliver, not a list.
+                list = RectF(pad - dp(4f), tape.bottom + axisH + dp(10f), W - pad + dp(4f), H - pad).takeIf { it.height() >= dp(40f) }
                 hero = RectF(0f, syncRect.bottom, lx - dp(8f), tape.top - dp(6f))
             }
         }

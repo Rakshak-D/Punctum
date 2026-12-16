@@ -62,7 +62,15 @@ class Repository(private val app: PunctumApp) {
         app.store.clear(); _snapshot.value = null
         app.settings.lastError = ""; _state.value = SyncState.Idle
         PunctumWidget.updateAll(app)
-        SyncScheduler.syncNow(app)
+        SyncScheduler.syncNow(app, userAsked = true)
+    }
+
+    /** A refresh was asked for with no network: report it instead of showing a sync that cannot start. */
+    fun markOffline() {
+        val message = "No connection to GitHub"
+        app.settings.syncingUntil = 0L; app.settings.lastError = message; app.settings.lastErrorKind = SyncException.Kind.OFFLINE.name
+        _state.value = SyncState.Failed(message, SyncException.Kind.OFFLINE)
+        PunctumWidget.updateAll(app)
     }
 
     fun markQueued() { app.settings.syncingUntil = System.currentTimeMillis() + 3 * 60_000L; _state.value = SyncState.Running; PunctumWidget.updateAll(app) }

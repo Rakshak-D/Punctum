@@ -1,5 +1,6 @@
 package io.activitytape.widget.widget
 
+import android.app.AlarmManager
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
@@ -48,7 +49,7 @@ class PunctumWidget : AppWidgetProvider() {
 
     override fun onDeleted(context: Context, ids: IntArray) { ids.forEach { context.app().settings.forget(it) } }
 
-    override fun onDisabled(context: Context) { /* periodic sync keeps the app's own data fresh; nothing widget-specific to stop */ }
+    override fun onDisabled(context: Context) { context.getSystemService(AlarmManager::class.java).cancel(newDayIntent(context)) }
 
     override fun onReceive(context: Context, intent: Intent) {
         when (intent.action) {
@@ -61,7 +62,8 @@ class PunctumWidget : AppWidgetProvider() {
                 if (settings.widgetDay(id) == day || day == Ist.today(now)) settings.setWidgetDay(id, null, now) else settings.setWidgetDay(id, day, now)
                 render(context, id)
             }
-            ACTION_SYNC -> if (System.currentTimeMillis() > context.app().settings.syncingUntil) SyncScheduler.syncNow(context)
+            ACTION_SYNC -> if (System.currentTimeMillis() > context.app().settings.syncingUntil) SyncScheduler.syncNow(context, userAsked = true)
+            ACTION_NEW_DAY -> updateAll(context)
             else -> super.onReceive(context, intent)
         }
     }
@@ -69,6 +71,9 @@ class PunctumWidget : AppWidgetProvider() {
     companion object {
         const val ACTION_SELECT = "io.activitytape.widget.SELECT_DAY"
         const val ACTION_SYNC = "io.activitytape.widget.SYNC"
+        const val ACTION_NEW_DAY = "io.activitytape.widget.NEW_DAY"
+        /** Rows pushed per size on Android 12+. They travel in one binder transaction, so a very busy day cannot send them all. */
+        private const val MAX_ROWS = 30
         const val EXTRA_DAY = "day"
         private const val SELECTION_TTL_MS = 20 * 60_000L
         private val TIME = DateTimeFormatter.ofPattern("HH:mm", Locale.ENGLISH).withZone(Ist.ZONE)
@@ -93,7 +98,20 @@ class PunctumWidget : AppWidgetProvider() {
             return WidgetModel(activity, selectedDay(c, id, today, nowMs), nowMs < app.settings.syncingUntil, app.settings.lastError, snap?.fetchedMs ?: 0L, nowMs)
         }
 
-        fun render(c: Context, id: Int) {
+        private fun newDayIntent(c: Context) =
+            PendingIntent.getBroadcast(c, 0, Intent(c, PunctumWidget::class.java).setAction(ACTION_NEW_DAY), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+
+        /**
+         * "Today" changes at IST midnight whether or not a sync happens, so redraw then. Not a wake-up alarm: it is
+         * delivered when the phone is next awake, which is when someone can see the widget.
+         */
+        private fun scheduleNewDay(c: Context) {
+            c.getSystemService(AlarmManager::class.java).setWindow(AlarmManager.RTC, Ist.startOf(Ist.today().plusDays(1)), 10 * 60_000L, newDayIntent(c))
+        }
+
+        /** Synchronized: a sync thread and a tap can render at once, and the later update must be built from the later state. */
+        @Synchronized fun render(c: Context, id: Int) {
+            scheduleNewDay(c)
             val manager = AppWidgetManager.getInstance(c)
             val m = model(c, id)
             val opts = manager.getAppWidgetOptions(id)
@@ -114,10 +132,19 @@ class PunctumWidget : AppWidgetProvider() {
 
         /** What the launcher is handed for [opts]. [sdk] is a parameter so the pre-Android 12 form can be tested on newer devices. */
         fun viewsFor(c: Context, id: Int, opts: Bundle, m: WidgetModel, scale: Float = 1f, sdk: Int = Build.VERSION.SDK_INT): RemoteViews {
-            val sizes = sizesFor(opts)
-            return if (Build.VERSION.SDK_INT >= 31 && sdk >= 31) {
-                RemoteViews(sizes.associateWith { build(c, id, it.width, it.height, m, scale) })
-            } else build(c, id, sizes.first().width, sizes.first().height, m, scale)
+            if (Build.VERSION.SDK_INT >= 31 && sdk >= 31) return RemoteViews(sizesFor(opts).associateWith { build(c, id, it.width, it.height, m, scale) })
+            // Before Android 12 the launcher takes exactly one render for each screen orientation.
+            val (portrait, landscape) = orientationSizes(opts)
+            return RemoteViews(build(c, id, landscape.width, landscape.height, m, scale), build(c, id, portrait.width, portrait.height, m, scale))
+        }
+
+        /** Portrait is minimum width by maximum height, landscape maximum width by minimum height. */
+        private fun orientationSizes(o: Bundle): Pair<SizeF, SizeF> {
+            val minW = o.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 250).toFloat().coerceAtLeast(110f)
+            val minH = o.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 110).toFloat().coerceAtLeast(50f)
+            val maxW = o.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, 0).toFloat().takeIf { it > 0 } ?: minW
+            val maxH = o.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 0).toFloat().takeIf { it > 0 } ?: minH
+            return SizeF(minW, maxH) to SizeF(maxW, minH)
         }
 
         /**
@@ -130,13 +157,10 @@ class PunctumWidget : AppWidgetProvider() {
             val listed = if (Build.VERSION.SDK_INT >= 33) o.getParcelableArrayList(AppWidgetManager.OPTION_APPWIDGET_SIZES, SizeF::class.java).orEmpty()
             else if (Build.VERSION.SDK_INT >= 31) @Suppress("DEPRECATION") (o.getParcelableArrayList<SizeF>(AppWidgetManager.OPTION_APPWIDGET_SIZES).orEmpty())
             else emptyList()
-            val minW = o.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 250).toFloat().coerceAtLeast(110f)
-            val minH = o.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 110).toFloat().coerceAtLeast(50f)
-            val maxW = o.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, 0).toFloat().takeIf { it > 0 } ?: minW
-            val maxH = o.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 0).toFloat().takeIf { it > 0 } ?: minH
-            val real = if (listed.isNotEmpty()) listed else listOf(SizeF(minW, maxH), SizeF(maxW, minH))
+            val (portrait, landscape) = orientationSizes(o)
+            val real = if (listed.isNotEmpty()) listed else listOf(portrait, landscape)
             val all = real.filter { it.width >= 40f && it.height >= 40f }.distinctBy { (it.width / 8).toInt() * 1000 + (it.height / 8).toInt() }
-            return all.ifEmpty { listOf(SizeF(minW, maxH)) }.sortedBy { it.width * it.height }.let { if (it.size <= 3) it else listOf(it.first(), it[it.size / 2], it.last()) }
+            return all.ifEmpty { listOf(portrait) }.sortedBy { it.width * it.height }.let { if (it.size <= 3) it else listOf(it.first(), it[it.size / 2], it.last()) }
         }
 
         private fun nightNow(c: Context) = c.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
@@ -208,7 +232,8 @@ class PunctumWidget : AppWidgetProvider() {
                     Intent(c, OpenLinkActivity::class.java), PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0)))
                 if (Build.VERSION.SDK_INT >= 31) {
                     val b = RemoteViews.RemoteCollectionItems.Builder().setHasStableIds(true).setViewTypeCount(1)
-                    commits.forEach { b.addItem(it.epochMs xor it.sha.hashCode().toLong(), CommitRows.row(c, it)) }
+                    commits.take(MAX_ROWS).forEach { b.addItem(it.epochMs xor it.sha.hashCode().toLong(), CommitRows.row(c, it)) }
+                    if (commits.size > MAX_ROWS) b.addItem(Long.MIN_VALUE, CommitRows.more(c, commits.size - MAX_ROWS))
                     rv.setRemoteAdapter(R.id.list, b.build())
                 } else {
                     @Suppress("DEPRECATION")
