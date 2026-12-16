@@ -102,10 +102,7 @@ class PunctumWidget : AppWidgetProvider() {
             // Android rejects an update whose bitmaps exceed about 1.5 screens of 32-bit pixels. Several very large sizes at once
             // (a foldable, say) can still reach that, so draw those at a lower resolution rather than crash.
             for (scale in RENDER_SCALES) try {
-                val views = if (Build.VERSION.SDK_INT >= 31) {
-                    RemoteViews(sizes.associateWith { build(c, id, it.width, it.height, m, scale) })
-                } else build(c, id, sizes.first().width, sizes.first().height, m, scale)
-                manager.updateAppWidget(id, views)
+                manager.updateAppWidget(id, viewsFor(c, id, opts, m, scale))
                 return
             } catch (e: IllegalArgumentException) {
                 if (!e.message.orEmpty().contains("bitmap memory")) throw e
@@ -114,6 +111,14 @@ class PunctumWidget : AppWidgetProvider() {
         }
 
         private val RENDER_SCALES = floatArrayOf(1f, 0.75f, 0.5f, 0.35f)
+
+        /** What the launcher is handed for [opts]. [sdk] is a parameter so the pre-Android 12 form can be tested on newer devices. */
+        fun viewsFor(c: Context, id: Int, opts: Bundle, m: WidgetModel, scale: Float = 1f, sdk: Int = Build.VERSION.SDK_INT): RemoteViews {
+            val sizes = sizesFor(opts)
+            return if (Build.VERSION.SDK_INT >= 31 && sdk >= 31) {
+                RemoteViews(sizes.associateWith { build(c, id, it.width, it.height, m, scale) })
+            } else build(c, id, sizes.first().width, sizes.first().height, m, scale)
+        }
 
         /**
          * The sizes this widget will actually be drawn at. Android reports OPTION_APPWIDGET_MIN_WIDTH / MAX_HEIGHT as the

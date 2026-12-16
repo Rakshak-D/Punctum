@@ -56,7 +56,7 @@ class Sandbox(private val app: PunctumApp) {
     }
 
     fun exit() {
-        app.httpFactory = null
+        app.httpFactory = null; app.networkCheck = null
         app.settings.login = login; app.settings.theme = theme; app.settings.palette = palette; app.settings.hiddenRepos = hidden
         app.settings.lastError = ""; app.settings.syncingUntil = 0
         if (snapshot != null) app.store.write(snapshot) else app.store.clear()

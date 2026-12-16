@@ -20,6 +20,9 @@ class PunctumApp : Application() {
      */
     @Volatile var httpFactory: ((cancelled: () -> Boolean) -> Http)? = null
 
+    /** Test seam: instrumented tests answer "is there a network?" themselves. Production code never sets it. */
+    @Volatile var networkCheck: (() -> Boolean)? = null
+
     override fun onCreate() {
         super.onCreate()
         instance = this

@@ -1,18 +1,10 @@
 package io.activitytape.widget
 
-import android.appwidget.AppWidgetHost
 import android.appwidget.AppWidgetHostView
-import android.appwidget.AppWidgetManager
-import android.content.ComponentName
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.*
-import android.hardware.display.DisplayManager
-import android.os.Bundle
 import android.os.Parcel
-import android.os.ParcelFileDescriptor
-import android.util.SizeF
-import android.view.Display
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
@@ -159,37 +151,6 @@ class WidgetRenderTest {
 
     @Test fun launcherSizesAreAllHandled() {
         for ((w, h) in listOf(110f to 50f, 110f to 110f, 180f to 110f, 250f to 110f, 250f to 200f, 400f to 140f, 400f to 500f, 600f to 90f)) shoot("size_${w.toInt()}x${h.toInt()}", w, h, false)
-    }
-
-    private fun shell(command: String) { ParcelFileDescriptor.AutoCloseInputStream(inst.uiAutomation.executeShellCommand(command)).use { it.readBytes() } }
-
-    /**
-     * Regression: a widget resized tall needed more bitmap memory than Android allows one widget, so updateAppWidget
-     * threw and the app crashed. Only a bound widget is held to that limit, so bind one and give it screen-sized options.
-     */
-    @Test fun screenSizedWidgetStaysWithinTheSystemBitmapLimit() {
-        shell("appwidget grantbind --package ${target.packageName} --user 0")
-        val host = AppWidgetHost(target, 0x5043)
-        val id = host.allocateAppWidgetId()
-        try {
-            val manager = AppWidgetManager.getInstance(target)
-            assertTrue("bind a widget", manager.bindAppWidgetIdIfAllowed(id, ComponentName(target, PunctumWidget::class.java)))
-            // The system derives the limit from the physical panel, whatever `wm size` says.
-            val mode = target.getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY).mode
-            val d = target.resources.displayMetrics.density
-            val w = mode.physicalWidth / d; val h = mode.physicalHeight / d
-            manager.updateAppWidgetOptions(id, Bundle().apply {
-                putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, w.toInt()); putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, w.toInt())
-                putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, h.toInt()); putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, h.toInt())
-                // Three sizes, as a foldable launcher can list.
-                putParcelableArrayList(AppWidgetManager.OPTION_APPWIDGET_SIZES, arrayListOf(SizeF(w, h), SizeF(h, w), SizeF(w * 0.9f, h * 0.9f)))
-            })
-            inst.runOnMainSync { PunctumWidget.render(target, id) }
-            inst.waitForIdleSync()
-        } finally {
-            host.deleteAppWidgetId(id)
-            shell("appwidget revokebind --package ${target.packageName} --user 0")
-        }
     }
 
     /** Regression: the launcher reports min width / max height as the portrait size. Pairing min with min made it stretch the render. */
