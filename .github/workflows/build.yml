@@ -108,6 +108,8 @@ jobs:
           profile: pixel_7
           cores: 4
           ram-size: 4096M
+          # The Android 17 image leaves too little room for the APKs on the default data partition.
+          disk-size: 8G
           heap-size: 512M
           # The action runs each line of this script in its own shell, so the check must be a single self-contained command.
           pre-emulator-launch-script: test "$(df -Pk "$HOME" | awk 'NR==2 {print $4}')" -ge 9437184 || { echo "::error::Less than 9 GiB free for AVD userdata"; exit 1; }
