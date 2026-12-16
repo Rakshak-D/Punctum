@@ -188,6 +188,11 @@ class TapeArt(context: Context, private val density: Float, fontScale: Float) {
         }
 
         // ---------- the sync control ----------
+        /** The label under the big number, shortened to fit a narrow column: "COMMITS TODAY" drops a word before it shrinks. */
+        fun unit(baseline: Float, size: Float, maxW: Float) {
+            val word = if (caps(size).measureText(unitLabel) <= maxW || !m.isToday || noData) unitLabel else "TODAY"
+            ci.text(word, pad, baseline, fit(caps(size), word, maxW))
+        }
         fun syncText() = when {
             m.loading -> "SYNCING"
             noData && m.error.isNotEmpty() -> "RETRY"
@@ -247,9 +252,7 @@ class TapeArt(context: Context, private val density: Float, fontScale: Float) {
                 date(base, if (compact) leftZone - syncWidth(true) - dp(14f) else leftZone)
                 val numBottom = if (compact) H - pad - dp(15f) else H - pad - dp(40f)
                 numeral(pad, base + dp(10f), numBottom, leftZone)
-                // "COMMITS TODAY" can be wider than the column, so drop a word before shrinking.
-                val word = if (caps(8f).measureText(unitLabel) <= leftZone || !m.isToday || noData) unitLabel else "TODAY"
-                ci.text(word, pad, numBottom + dp(14f), fit(caps(8f), word, leftZone))
+                unit(numBottom + dp(14f), 8f, leftZone)
                 if (compact) {
                     syncRect = sync(pad + leftZone, base, true, iconOnly = true, maxW = leftZone)
                     hero = RectF(0f, syncRect.bottom, tapeL - dp(4f), H)
@@ -264,7 +267,6 @@ class TapeArt(context: Context, private val density: Float, fontScale: Float) {
                 syncRect = sync(W - pad, base, true)
                 val top = base + dp(8f); val numBottom = tape.top - dp(26f)
                 numeral(pad, top, numBottom, W * 0.34f)
-                ci.text(unitLabel, pad, numBottom + dp(14f), caps(8.5f))
                 val rx = W - pad
                 val gap = (numBottom + dp(14f) - top) / 3f
                 val rows = ledger(a)
@@ -279,6 +281,7 @@ class TapeArt(context: Context, private val density: Float, fontScale: Float) {
                 val shrink = min(1f, room(withDelta))
                 lab.textSize *= shrink; vp.textSize *= shrink
                 val lx = max(minX, min(W * 0.50f, rx - rows.maxOf { lab.measureText(it.label) + dp(6f) + vp.measureText(it.value) + reserve(it, withDelta) }))
+                unit(numBottom + dp(14f), 8.5f, lx - pad - dp(6f))
                 rows.forEachIndexed { i, r ->
                     val y = top + gap * (i + 0.74f)
                     ci.text(r.label, lx, y, lab)

@@ -92,6 +92,12 @@ class WidgetRenderTest {
             shoot("widget_small_$tag", 150f, 150f, night)
             shoot("widget_wide_$tag", 320f, 140f, night)
             shoot("widget_tall_$tag", 320f, 300f, night)
+            // The cramped end of each layout, where text is most likely to collide.
+            shoot("widget_squat_$tag", 110f, 110f, night)
+            shoot("widget_squat_wide_$tag", 180f, 100f, night)
+            shoot("widget_short_tall_$tag", 250f, 200f, night)
+            shoot("widget_narrow_tall_$tag", 200f, 300f, night)
+            shoot("widget_thin_strip_$tag", 180f, 50f, night)
         }
     }
 

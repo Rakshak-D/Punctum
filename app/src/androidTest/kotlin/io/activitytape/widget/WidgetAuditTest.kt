@@ -94,7 +94,7 @@ class WidgetAuditTest {
     /** "Today" stayed on yesterday until the next sync, and forever with manual sync or no network. */
     @Test fun aRedrawIsScheduledForTheNextDay() = withBoundWidget { _, id ->
         inst.runOnMainSync { PunctumWidget.render(target, id) }
-        assertTrue("an alarm will redraw the widget after midnight", shell("dumpsys alarm").contains("${target.packageName}/.widget.PunctumWidget"))
+        assertTrue("an alarm will redraw the widget after midnight", shell("dumpsys alarm").contains(PunctumWidget.ACTION_NEW_DAY))
     }
 
     /** Without a network the queued sync cannot start, yet the widget span "SYNCING" until one appeared. */
