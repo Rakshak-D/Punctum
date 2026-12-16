@@ -187,9 +187,11 @@ jobs:
           set -euo pipefail
           BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
           "$BT/apksigner" verify --print-certs -v out/Punctum.apk | tee out/apk-signature.txt
-          grep -qx "Signer #1 certificate SHA-256 digest: $EXPECTED_CERT_SHA256" out/apk-signature.txt \
-            || { echo "::error::Signed with a different certificate than Punctum 2.0.0"; exit 1; }
-          "$BT/zipalign" -c 4 out/Punctum.apk
+          # apksigner words these lines differently between versions, so compare every certificate digest it prints.
+          digests=$(sed -n 's/^.*certificate SHA-256 digest: //p' out/apk-signature.txt | sort -u)
+          grep -qx "Number of signers: 1" out/apk-signature.txt && [ "$digests" = "$EXPECTED_CERT_SHA256" ] \
+            || { echo "::error::Not signed by exactly the certificate that signed Punctum 2.0.0"; exit 1; }
+          "$BT/zipalign" -c -P 16 4 out/Punctum.apk
           cp in/apk-identity.txt out/
           cd out && sha256sum Punctum.apk | tee SHA256SUMS
           { echo "### Signed Punctum APK"; echo '```'; cat apk-identity.txt SHA256SUMS; echo "certificate SHA-256 $EXPECTED_CERT_SHA256"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
