@@ -81,7 +81,13 @@ class PunctumWidget : AppWidgetProvider() {
 
         fun ids(c: Context): IntArray = AppWidgetManager.getInstance(c).getAppWidgetIds(ComponentName(c, PunctumWidget::class.java))
 
-        fun updateAll(c: Context) { ids(c).forEach { render(c, it) } }
+        /**
+         * Every widget is redrawn even if one of them cannot be: a failure on the tall one must not leave the others (or the
+         * sync that asked) with stale numbers.
+         */
+        fun updateAll(c: Context) {
+            for (id in ids(c)) try { render(c, id) } catch (e: Exception) { android.util.Log.e("PunctumWidget", "could not redraw widget $id", e) }
+        }
 
         fun selectedDay(c: Context, id: Int, today: LocalDate, nowMs: Long = System.currentTimeMillis()): LocalDate {
             val settings = c.app().settings
@@ -109,12 +115,20 @@ class PunctumWidget : AppWidgetProvider() {
         private fun scheduleNewDay(c: Context) {
             val now = System.currentTimeMillis()
             val settings = c.app().settings
-            var next = Ist.startOf(Ist.today(now).plusDays(1))
-            for (id in ids(c)) {
-                val expiry = settings.widgetDaySetAt(id) + SELECTION_TTL_MS
-                if (expiry > now) next = minOf(next, expiry)
-            }
+            val next = nextRedraw(now, ids(c).map { settings.widgetDaySetAt(it) + SELECTION_TTL_MS }, settings.syncingUntil)
             c.getSystemService(AlarmManager::class.java).setWindow(AlarmManager.RTC, next, 10 * 60_000L, newDayIntent(c))
+        }
+
+        /**
+         * When the widget must next redraw without anything else having happened: IST midnight, when a day someone tapped on
+         * reverts to today, and when a sync that was marked as running must be assumed dead. Without the last, a process killed
+         * mid-sync would leave the widget on its spinner, showing old numbers, until something else woke it.
+         */
+        fun nextRedraw(nowMs: Long, selectionExpiries: List<Long>, syncingUntil: Long): Long {
+            var next = Ist.startOf(Ist.today(nowMs).plusDays(1))
+            for (e in selectionExpiries) if (e > nowMs) next = minOf(next, e)
+            if (syncingUntil > nowMs) next = minOf(next, syncingUntil + 1_000L)
+            return next
         }
 
         /** Synchronized: a sync thread and a tap can render at once, and the later update must be built from the later state. */

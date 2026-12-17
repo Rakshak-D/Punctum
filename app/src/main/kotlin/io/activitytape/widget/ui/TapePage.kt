@@ -274,8 +274,10 @@ private fun DayReader(day: Day, track: Int, complete: Boolean, onPick: (Int) -> 
                     val center = Offset(size.width * 0.19f, size.height / 2)
                     if (count > 0) punch(center, holeRadius(16.dp.toPx(), count))
                     else drawCircle(c.faint, 2.dp.toPx(), center)
-                    if (track == i) drawCircle(c.accent, 10.dp.toPx(), center,
-                        style = androidx.compose.ui.graphics.drawscope.Stroke(1.5.dp.toPx()))
+                    if (track == i) with(Reader) {   // read: the hole fills, the pawls close on it
+                        lit(center, if (count > 0) holeRadius(16.dp.toPx(), count) else 3.dp.toPx(), c.accent)
+                        pawls(center.x, 6.dp.toPx(), size.height - 6.dp.toPx(), c.accent, 3.5.dp, 0.dp)
+                    }
                 })
                 Caps(interval(i), Modifier.padding(start = 22.dp), color = if (track == i) c.accent else c.ink)
             }

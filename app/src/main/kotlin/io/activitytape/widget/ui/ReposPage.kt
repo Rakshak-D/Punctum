@@ -17,6 +17,7 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.activitytape.widget.domain.*
@@ -88,7 +89,7 @@ fun ReposPage(activity: Activity?, hiddenCount: Int, onToggle: (String) -> Unit,
                 if (hiddenCount > 0) {
                     Txt("$hiddenCount ${if (hiddenCount == 1) "repository is" else "repositories are"} hidden from every statistic and from the widget.", Type.data(11.5.sp), color = c.soft)
                     Spacer(Modifier.height(10.dp)); PunchButton("SHOW ALL", filled = false, onClick = onShowAll)
-                } else Txt("Tap a repository to open it, or to hide it from every statistic and from the widget.", Type.data(11.5.sp), color = c.soft)
+                } else Txt("Tap a repository for its latest commits.", Type.data(11.5.sp), color = c.soft)
             }
         }
     }
@@ -99,11 +100,17 @@ fun ReposPage(activity: Activity?, hiddenCount: Int, onToggle: (String) -> Unit,
 private fun Fingerprint(r: RepoStat) {
     val c = LocalColors.current
     val peak = max(1, r.perTrack.max())
-    Box(Modifier.fillMaxWidth().height(34.dp).semantics { contentDescription = "Time of day signature for ${r.short}: ${r.perTrack.joinToString(", ")} commits per three-hour block" }) {
+    val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+    Box(Modifier.fillMaxWidth().height(48.dp).semantics { contentDescription = "Time of day signature for ${r.short}: ${r.perTrack.joinToString(", ")} commits per three-hour block" }) {
         PaperLayer(Modifier.matchParentSize(), build = {
-            val ins = Inset.toPx(); val colW = (size.width - 2 * ins) / TRACKS; val unit = min(colW, size.height)
+            val ins = Inset.toPx(); val colW = (size.width - 2 * ins) / TRACKS; val area = 34.dp.toPx(); val unit = min(colW, area)
+            val st = Type.caps().copy(color = c.soft, fontSize = 8.5.sp)
+            for (t in 0 until TRACKS step 2) {   // the hours behind the eight holes, so a fingerprint can be read
+                val l = measurer.measure("%02d".format(t * 3), st)
+                drawText(l, topLeft = Offset(ins + colW * (t + 0.5f) - l.size.width / 2f, area + 1.dp.toPx()))
+            }
             for (t in 0 until TRACKS) {
-                val ctr = Offset(ins + colW * (t + 0.5f), size.height / 2); val n = r.perTrack[t]
+                val ctr = Offset(ins + colW * (t + 0.5f), area / 2); val n = r.perTrack[t]
                 if (n > 0) punch(ctr, unit * (0.12f + 0.36f * sqrt(n / peak.toFloat()))) else drawCircle(c.ink.copy(alpha = 0.16f), 1.dp.toPx(), ctr)
             }
         })

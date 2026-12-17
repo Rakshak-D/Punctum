@@ -102,6 +102,19 @@ class WidgetRenderTest {
         }
     }
 
+    /** Numbers from an earlier day carry that day's name, where the layout shows a sync time at all (the strip has no room and, with nothing verified for today, reads INCOMPLETE instead). */
+    @Test fun anOldSyncNamesItsDay() {
+        val a = Activity(app.repository.current()!!, today); val now = System.currentTimeMillis()
+        for ((name, size) in listOf("small" to (150f to 150f), "tall" to (320f to 300f))) {
+            val fresh = WidgetModel(a, today, false, "", now, now)
+            val old = WidgetModel(a, today, false, "", now - 26 * 3_600_000L, now)
+            val freshArt = TapeArt(target, target.resources.displayMetrics.density, 1f).render(Kind.of(size.first, size.second), size.first, size.second, fresh)
+            val oldArt = TapeArt(target, target.resources.displayMetrics.density, 1f).render(Kind.of(size.first, size.second), size.first, size.second, old)
+            shoot("widget_stale_$name", size.first, size.second, false, old)
+            assertFalse("$name: an old sync does not look like a fresh one", oldArt.ink.sameAs(freshArt.ink))
+        }
+    }
+
     @Test fun everyPaletteRenders() {
         for (p in Palettes.ALL.map { it.id }) { app.settings.palette = p; shoot("palette_${p}_light", 320f, 140f, false); shoot("palette_${p}_dark", 320f, 140f, true) }
         app.settings.palette = "wallpaper"
@@ -203,6 +216,37 @@ class WidgetRenderTest {
             val label = first.findViewById<android.widget.TextView>(R.id.row_time).text.toString()
             assertTrue("rows say which day they are from, got \"$label\"", label == "YDAY" || label.matches(Regex("[A-Z]{3} \\d{1,2}|\\d{1,2} [A-Z]{3}")))
             assertTrue("the spoken label names the day", first.findViewById<View>(R.id.row).contentDescription.contains(","))
+        }
+    }
+
+    /**
+     * The selection is a column being read: its holes fill with the accent and two pawls close on it. That has to be visible for
+     * every kind of day (today, a quiet day, a busy day, the oldest column) and at every size, and nowhere else on the tape.
+     */
+    @Test fun theSelectedColumnIsReadOnEveryKindOfDay() {
+        val a = Activity(app.repository.current()!!, today)
+        val density = target.resources.displayMetrics.density
+        for ((kind, size) in listOf(Kind.STRIP to (250f to 60f), Kind.SMALL to (150f to 150f), Kind.WIDE to (320f to 140f), Kind.TALL to (320f to 300f))) {
+            // Only days a widget of this size actually shows can be selected on it.
+            val shown = TapeArt(target, density, 1f).render(kind, size.first, size.second, WidgetModel(a, today, false, "", 0L, System.currentTimeMillis())).geo.days
+            val busy = shown.maxByOrNull { a.count(it) }!!
+            val aQuietToday = Activity(TestData.snapshot(today, todayCount = 0), today)
+            for ((act, selected) in listOf(a to today, aQuietToday to today, a to busy)) {
+                val quiet = act === aQuietToday
+                val m = WidgetModel(act, selected, false, "", System.currentTimeMillis(), System.currentTimeMillis())
+                val art = TapeArt(target, density, 1f).render(kind, size.first, size.second, m)
+                val g = art.geo; val col = g.days.indexOf(selected); val other = if (col == 0) 1 else 0
+                val colW = g.tape.width() / g.days.size; val rowH = g.tape.height() / 8
+                fun alpha(bmp: Bitmap, x: Float, y: Float) = Color.alpha(bmp.getPixel(x.toInt().coerceIn(0, bmp.width - 1), y.toInt().coerceIn(0, bmp.height - 1)))
+                val msg = "$kind selecting ${if (quiet) "a quiet today" else if (selected == today) "a busy today" else "a busy past day"}"
+                for (t in 0 until 8) {
+                    val y = g.tape.top + rowH * (t + 0.5f)
+                    assertTrue("$msg: track $t is lit", alpha(art.accent, g.tape.left + colW * (col + 0.5f), y) > 128)
+                    assertEquals("$msg: a neighbouring column is not", 0, alpha(art.accent, g.tape.left + colW * (other + 0.5f), y).takeIf { other != col } ?: 0)
+                }
+                assertTrue("$msg: upper pawl", alpha(art.accent, g.tape.left + colW * (col + 0.5f), g.tape.top - 3f * density) > 128)
+                assertTrue("$msg: lower pawl", alpha(art.accent, g.tape.left + colW * (col + 0.5f), g.tape.bottom + 3f * density) > 128)
+            }
         }
     }
 

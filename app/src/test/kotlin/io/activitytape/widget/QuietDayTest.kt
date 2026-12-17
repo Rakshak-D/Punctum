@@ -53,3 +53,28 @@ class QuietDayTest {
         assertTrue(whenLabel(t.minusDays(12), t).matches(Regex("\\d{1,2} [A-Z]{3}")))
     }
 }
+
+/** A widget must never be left showing a sync that is no longer running. */
+class WidgetRedrawTest {
+    private val t = Fx.today
+    private val noon = Fx.at(t, 12)
+    private val midnight = Ist.startOf(t.plusDays(1))
+
+    @Test fun midnightIsTheDefault() = assertEquals(midnight, PunctumWidget.nextRedraw(noon, emptyList(), 0))
+
+    @Test fun aRunningSyncThatIsAssumedDeadForcesARedrawJustAfterItsDeadline() {
+        val until = noon + 3 * 60_000L
+        assertEquals(until + 1_000L, PunctumWidget.nextRedraw(noon, emptyList(), until))
+    }
+
+    @Test fun aFinishedSyncOrOneThatEndsAfterMidnightDoesNotMoveIt() {
+        assertEquals(midnight, PunctumWidget.nextRedraw(noon, emptyList(), noon - 1))
+        assertEquals(midnight, PunctumWidget.nextRedraw(noon, emptyList(), midnight + 60_000L))
+    }
+
+    @Test fun theEarliestDeadlineWins() {
+        val selection = noon + 20 * 60_000L; val sync = noon + 60_000L
+        assertEquals(sync + 1_000L, PunctumWidget.nextRedraw(noon, listOf(selection), sync))
+        assertEquals(selection, PunctumWidget.nextRedraw(noon, listOf(selection, noon - 5), 0))
+    }
+}

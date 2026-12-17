@@ -20,6 +20,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.Alignment
+import androidx.compose.foundation.Canvas
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.activitytape.widget.domain.*
@@ -30,12 +32,14 @@ private val SheetTop = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
 private val SheetBottom = RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp)
 
 @Composable
-fun RhythmPage(activity: Activity?, bottomInset: Dp) {
+fun RhythmPage(activity: Activity?, bottomInset: Dp, onOpenDay: (java.time.LocalDate) -> Unit = {}) {
     val c = LocalColors.current
     if (activity == null || activity.total == 0) { Placeholder("RHYTHM", "Your rhythm appears once there is something to read.", "Sync some activity first and this page will show when you tend to work."); return }
     val r = remember(activity) { activity.rhythm() }
     val insights = remember(activity) { activity.insights() }
     val lead = insights.firstOrNull { it.id == "rhythm" }
+    // The lead sentence and the week comparison are already on this page as charts; what is left are facts nothing else shows.
+    val readings = remember(insights) { insights.filter { it.id != "rhythm" && it.id != "week" && it.figure.isNotEmpty() } }
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = bottomInset + 28.dp)) {
         item {
@@ -48,18 +52,42 @@ fun RhythmPage(activity: Activity?, bottomInset: Dp) {
             }
         }
         item { Section("EVERY HOUR, EVERY WEEKDAY") { PunchCard(r) } }
-        item { Section("TIME OF DAY") { StackedHoles(IntArray(TRACKS) { b -> r.hourly[b * 3] + r.hourly[b * 3 + 1] + r.hourly[b * 3 + 2] }, List(TRACKS) { "%02d".format(it * 3) }, "commits per three-hour block", 120.dp) } }
-        item { Section("WEEKDAY") { StackedHoles(r.weekday, DAYS.map { it.take(3) }, "commits per weekday", 120.dp, names = DAYS) } }
+        item {
+            val blocks = IntArray(TRACKS) { b -> r.hourly[b * 3] + r.hourly[b * 3 + 1] + r.hourly[b * 3 + 2] }
+            Section("TIME OF DAY") { StackedHoles(blocks, List(TRACKS) { "%02d".format(it * 3) }, "commits per three-hour block", 120.dp,
+                readouts = List(TRACKS) { "%02d:00–%02d:00 · %d".format(it * 3, (it * 3 + 3) % 24, blocks[it]) }) }
+        }
+        item { Section("WEEKDAY") { StackedHoles(r.weekday, DAYS.map { it.take(3) }, "commits per weekday", 120.dp, names = DAYS,
+            readouts = DAYS.mapIndexed { i, d -> "$d · ${r.weekday[i]}" }) } }
         if (activity.covers(7)) item { Section("THIS WEEK AGAINST LAST") { WeekCompareRows(activity) } }
-        if (insights.isNotEmpty()) {
-            item { TextBlock(top = 26.dp, bottom = 6.dp) { Caps("OBSERVATIONS", size = 9.5.sp) } }
-            items(insights, key = { it.id }) { i ->
-                TextBlock { Spacer(Modifier.height(10.dp)); Txt(i.title, Type.title(20.sp)); Spacer(Modifier.height(2.dp)); Txt(i.body, Type.body(14.sp), color = c.soft); Spacer(Modifier.height(10.dp)) }
-            }
+        if (readings.isNotEmpty()) {
+            item { TextBlock(top = 26.dp, bottom = 6.dp) { Caps("READINGS", size = 9.5.sp) } }
+            items(readings, key = { it.id }) { Reading(it, onOpenDay) }
         }
         item {
             TextBlock(Modifier.clip(SheetBottom), top = 18.dp, bottom = 24.dp) {
-                Txt("Worked out on this phone from your indexed commits by fixed rules. Nothing leaves the device.", Type.data(11.sp), color = c.soft)
+                Txt("Worked out on this phone. Nothing leaves it.", Type.data(11.sp), color = c.soft)
+            }
+        }
+    }
+}
+
+/** One fact as a number with its label, not a sentence. If it names a day, touching it opens that day on the tape. */
+@Composable
+private fun Reading(i: Insight, onOpenDay: (java.time.LocalDate) -> Unit) {
+    val c = LocalColors.current
+    val day = i.day
+    val open = if (day != null) Modifier.pressable(label = "${i.title}. ${i.body} Open this day.") { onOpenDay(day) } else Modifier.semantics(mergeDescendants = true) { contentDescription = "${i.title}. ${i.body}" }
+    TextBlock {
+        Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).then(open).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Txt(i.figure, Type.headline(34.sp), Modifier.width(112.dp))
+            Column(Modifier.weight(1f)) {
+                Caps(i.label, color = c.ink, size = 9.5.sp)
+                if (i.detail.isNotEmpty()) Caps(i.detail, size = 9.5.sp)
+            }
+            if (day != null) Canvas(Modifier.size(14.dp)) {
+                val s = 1.6.dp.toPx(); val path = androidx.compose.ui.graphics.Path().apply { moveTo(size.width * 0.3f, size.height * 0.15f); lineTo(size.width * 0.8f, size.height / 2); lineTo(size.width * 0.3f, size.height * 0.85f) }
+                drawPath(path, c.accent, style = Stroke(s, cap = androidx.compose.ui.graphics.StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
             }
         }
     }
@@ -134,67 +162,147 @@ private fun PunchCard(r: Rhythm) {
                 },
                 overlay = {
                     if (cell >= 0) {
-                        val ins = inset.toPx(); val lw = labelW.toPx(); val rowH = rowDp.toPx(); val colW = (size.width - 2 * ins - lw) / 24f
-                        drawRoundRect(c.accent, Offset(ins + lw + colW * (cell % 24) + 0.5f, rowH * (cell / 24) + 1f), Size(colW - 1f, rowH - 2f), CornerRadius(colW / 2f), style = Stroke(1.6.dp.toPx()))
+                        val ins = inset.toPx(); val lw = labelW.toPx(); val rowH = rowDp.toPx(); val colW = (size.width - 2 * ins - lw) / 24f; val unit = min(colW, rowH)
+                        val n = r.grid[cell]; val ctr = Offset(ins + lw + colW * (cell % 24 + 0.5f), rowH * (cell / 24 + 0.5f))
+                        with(Reader) {
+                            lit(ctr, if (n > 0) unit * (0.12f + 0.36f * sqrt(n / peak.toFloat())) else 1.3.dp.toPx(), c.accent)
+                            pawls(ctr.x, rowH * (cell / 24) + 1.dp.toPx(), rowH * (cell / 24 + 1) - 1.dp.toPx(), c.accent, 3.5.dp, 0.dp)
+                        }
                     }
                 })
         }
     }
 }
 
-/** Columns of holes stacked from the bottom: a histogram made of the same material as everything else. */
+/**
+ * Columns of holes stacked from the bottom: a histogram made of the same material as everything else.
+ * With [readouts], touching or dragging reads a column out, in the same way the tape does.
+ */
 @Composable
-internal fun StackedHoles(values: IntArray, labels: List<String>, what: String, height: Dp, names: List<String>? = null) {
-    val c = LocalColors.current; val measurer = rememberTextMeasurer()
+internal fun StackedHoles(values: IntArray, labels: List<String>, what: String, height: Dp, names: List<String>? = null, readouts: List<String>? = null) {
+    val c = LocalColors.current; val measurer = rememberTextMeasurer(); val tick = rememberTick()
     val max = max(1, values.max())
+    var picked by remember(values.contentHashCode()) { mutableIntStateOf(-1) }
     val desc = what + ": " + values.indices.joinToString(", ") { "${names?.get(it) ?: labels[it]} ${values[it]}" }
-    Box(Modifier.fillMaxWidth().height(height).semantics { contentDescription = desc }) {
-        PaperLayer(Modifier.matchParentSize(), build = {
-            val ins = Inset.toPx(); val n = values.size; val colW = (size.width - 2 * ins) / n; val labelH = 24.dp.toPx(); val area = size.height - labelH; val rows = 8; val rowH = area / rows; val unit = min(colW * 0.9f, rowH)
-            val st = Type.caps().copy(color = c.soft, fontSize = 8.5.sp)
-            for (i in 0 until n) {
-                val holes = ceil(values[i] * rows.toFloat() / max).toInt().coerceIn(if (values[i] > 0) 1 else 0, rows)
-                for (k in 0 until rows) {
-                    val ctr = Offset(ins + colW * (i + 0.5f), area - rowH * (k + 0.5f))
-                    if (k < holes) punch(ctr, unit * 0.40f) else drawCircle(c.ink.copy(alpha = 0.14f), 0.9.dp.toPx(), ctr)
+    Column {
+        if (readouts != null) TextBlock(bottom = 6.dp) { Caps(if (picked < 0) "PEAK " + readouts[values.indices.maxBy { values[it] }] else readouts[picked], color = if (picked < 0) c.soft else c.accent, size = 9.5.sp) }
+        Box(Modifier.fillMaxWidth().height(height)
+            .semantics { contentDescription = desc }
+            .then(if (readouts == null) Modifier else Modifier.pointerInput(values.contentHashCode()) {
+                val ins = Inset.toPx()
+                fun at(x: Float): Int = (((x - ins) / ((size.width - 2 * ins) / values.size)).toInt()).takeIf { x >= ins && it in values.indices } ?: -1
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    var i = at(down.position.x); if (i != picked) { picked = i; if (i >= 0) tick() }
+                    do {
+                        val ev = awaitPointerEvent(); val ch = ev.changes.firstOrNull() ?: break
+                        if (ch.isConsumed) break
+                        val drag = ch.position - down.position
+                        if (kotlin.math.abs(drag.x) > viewConfiguration.touchSlop && kotlin.math.abs(drag.x) > kotlin.math.abs(drag.y)) ch.consume()
+                        i = at(ch.position.x); if (i != picked) { picked = i; if (i >= 0) tick() }
+                    } while (ch.pressed)
                 }
-                val l = measurer.measure(labels[i], st); drawText(l, topLeft = Offset(ins + colW * (i + 0.5f) - l.size.width / 2f, area + 8.dp.toPx()))
-            }
-        })
+            })) {
+            PaperLayer(Modifier.matchParentSize(), build = {
+                val ins = Inset.toPx(); val n = values.size; val colW = (size.width - 2 * ins) / n; val labelH = 24.dp.toPx(); val area = size.height - labelH; val rows = 8; val rowH = area / rows; val unit = min(colW * 0.9f, rowH)
+                val st = Type.caps().copy(color = c.soft, fontSize = 8.5.sp)
+                for (i in 0 until n) {
+                    val holes = ceil(values[i] * rows.toFloat() / max).toInt().coerceIn(if (values[i] > 0) 1 else 0, rows)
+                    for (k in 0 until rows) {
+                        val ctr = Offset(ins + colW * (i + 0.5f), area - rowH * (k + 0.5f))
+                        if (k < holes) punch(ctr, unit * 0.40f) else drawCircle(c.ink.copy(alpha = 0.14f), 0.9.dp.toPx(), ctr)
+                    }
+                    val l = measurer.measure(labels[i], st); drawText(l, topLeft = Offset(ins + colW * (i + 0.5f) - l.size.width / 2f, area + 8.dp.toPx()))
+                }
+            }, overlay = {
+                if (picked >= 0) {
+                    val ins = Inset.toPx(); val n = values.size; val colW = (size.width - 2 * ins) / n; val labelH = 24.dp.toPx(); val area = size.height - labelH; val rows = 8; val rowH = area / rows; val unit = min(colW * 0.9f, rowH)
+                    val holes = ceil(values[picked] * rows.toFloat() / max).toInt().coerceIn(if (values[picked] > 0) 1 else 0, rows)
+                    val x = ins + colW * (picked + 0.5f)
+                    for (k in 0 until rows) with(Reader) { lit(Offset(x, area - rowH * (k + 0.5f)), if (k < holes) unit * 0.40f else 1.3.dp.toPx(), c.accent) }
+                    with(Reader) { pawls(x, 0f, area, c.accent, 4.dp, 0.dp) }
+                }
+            })
+        }
     }
 }
 
 @Composable
 private fun WeekCompareRows(a: Activity) {
-    val c = LocalColors.current; val measurer = rememberTextMeasurer()
+    val c = LocalColors.current; val measurer = rememberTextMeasurer(); val tick = rememberTick()
     val thisWeek = a.counts(7); val last = a.counts(7, a.today.minusDays(7))
     val peak = max(1, max(thisWeek.max(), last.max()))
     val w = a.week
-    val rows = listOfNotNull("THIS WEEK" to thisWeek, if (w.previous != null) "LAST WEEK" to last else null)
+    val hasLast = w.previous != null
+    val rows = listOfNotNull("THIS WEEK" to thisWeek, if (hasLast) "LAST WEEK" to last else null)
+    // Column i is the same weekday in both rows, so reading down a column compares like with like.
+    val dates = List(7) { a.today.minusDays((6 - it).toLong()) }
+    var col by remember(a.today) { mutableIntStateOf(6) }
+    val dayFmt = remember { java.time.format.DateTimeFormatter.ofPattern("EEE d MMM", java.util.Locale.ENGLISH) }
+    val rowH = 40.dp; val headH = 32.dp; val footH = 10.dp
     Column {
-        Box(Modifier.fillMaxWidth().height(40.dp * rows.size).semantics { contentDescription = rows.joinToString(". ") { "${it.first}: ${it.second.joinToString(", ")} commits per day, total ${it.second.sum()}" } }) {
+        TextBlock(bottom = 6.dp) {
+            val d = dates[col]
+            Caps(buildString {
+                append(d.format(dayFmt)).append(" · ").append(thisWeek[col])
+                if (hasLast) append("   vs   ").append(d.minusDays(7).format(dayFmt)).append(" · ").append(last[col])
+            }, color = c.accent, size = 9.5.sp)
+        }
+        Box(Modifier.fillMaxWidth().height(headH + rowH * rows.size + footH)
+            .semantics {
+                contentDescription = rows.joinToString(". ") { "${it.first}: ${it.second.joinToString(", ")} commits per day, total ${it.second.sum()}" }
+                stateDescription = "${dates[col].format(dayFmt)}: ${thisWeek[col]}" + if (hasLast) ", the same day a week earlier ${last[col]}" else ""
+                customActions = listOf(
+                    CustomAccessibilityAction("Next day") { col = (col + 1).coerceAtMost(6); true },
+                    CustomAccessibilityAction("Previous day") { col = (col - 1).coerceAtLeast(0); true },
+                )
+            }
+            .pointerInput(a) {
+                val ins = Inset.toPx(); val labelW = 84.dp.toPx(); val valueW = 44.dp.toPx()
+                fun at(x: Float) = ((x - ins - labelW) / ((size.width - 2 * ins - labelW - valueW) / 7f)).toInt().takeIf { x >= ins + labelW && it in 0..6 } ?: -1
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    var i = at(down.position.x); if (i >= 0 && i != col) { col = i; tick() }
+                    do {
+                        val ev = awaitPointerEvent(); val ch = ev.changes.firstOrNull() ?: break
+                        if (ch.isConsumed) break
+                        val drag = ch.position - down.position
+                        if (kotlin.math.abs(drag.x) > viewConfiguration.touchSlop && kotlin.math.abs(drag.x) > kotlin.math.abs(drag.y)) ch.consume()
+                        i = at(ch.position.x); if (i >= 0 && i != col) { col = i; tick() }
+                    } while (ch.pressed)
+                }
+            }) {
             PaperLayer(Modifier.matchParentSize(), build = {
-                val ins = Inset.toPx(); val rowH = 40.dp.toPx(); val labelW = 84.dp.toPx(); val valueW = 44.dp.toPx()
+                val ins = Inset.toPx(); val rh = rowH.toPx(); val hh = headH.toPx(); val labelW = 84.dp.toPx(); val valueW = 44.dp.toPx()
                 val colW = (size.width - 2 * ins - labelW - valueW) / 7f
+                val small = Type.caps().copy(color = c.soft, fontSize = 8.5.sp)
+                for (i in 0 until 7) {
+                    val l = measurer.measure(dates[i].dayOfWeek.name.take(3), small)
+                    drawText(l, topLeft = Offset(ins + labelW + colW * (i + 0.5f) - l.size.width / 2f, hh - l.size.height - 8.dp.toPx()))
+                }
                 rows.forEachIndexed { r, (label, v) ->
-                    val cy = rowH * (r + 0.5f)
-                    val l = measurer.measure(label, Type.caps().copy(color = c.soft, fontSize = 8.5.sp)); drawText(l, topLeft = Offset(ins, cy - l.size.height / 2f))
-                    for (i in 0 until 7) { val ctr = Offset(ins + labelW + colW * (i + 0.5f), cy); if (v[i] > 0) punch(ctr, min(colW, rowH) * (0.10f + 0.34f * sqrt(v[i] / peak.toFloat()))) else drawCircle(c.ink.copy(alpha = 0.16f), 1.dp.toPx(), ctr) }
+                    val cy = hh + rh * (r + 0.5f)
+                    val l = measurer.measure(label, small); drawText(l, topLeft = Offset(ins, cy - l.size.height / 2f))
+                    for (i in 0 until 7) { val ctr = Offset(ins + labelW + colW * (i + 0.5f), cy); if (v[i] > 0) punch(ctr, min(colW, rh) * (0.10f + 0.34f * sqrt(v[i] / peak.toFloat()))) else drawCircle(c.ink.copy(alpha = 0.16f), 1.dp.toPx(), ctr) }
                     val t = measurer.measure(v.sum().toString(), Type.value(18.sp).copy(color = c.ink)); drawText(t, topLeft = Offset(size.width - ins - t.size.width, cy - t.size.height / 2f))
                 }
             }, overlay = {
-                val ins = Inset.toPx(); val rowH = 40.dp.toPx(); val labelW = 84.dp.toPx(); val valueW = 44.dp.toPx(); val colW = (size.width - 2 * ins - labelW - valueW) / 7f
-                drawRoundRect(c.accent, Offset(ins + labelW + colW * 6 + 2f, 3f), Size(colW - 4f, rowH - 6f), CornerRadius(colW / 2), style = Stroke(1.4.dp.toPx()))
+                val ins = Inset.toPx(); val rh = rowH.toPx(); val hh = headH.toPx(); val labelW = 84.dp.toPx(); val valueW = 44.dp.toPx(); val colW = (size.width - 2 * ins - labelW - valueW) / 7f
+                val x = ins + labelW + colW * (col + 0.5f)
+                rows.forEachIndexed { r, (_, v) ->
+                    with(Reader) { lit(Offset(x, hh + rh * (r + 0.5f)), if (v[col] > 0) min(colW, rh) * (0.10f + 0.34f * sqrt(v[col] / peak.toFloat())) else 1.3.dp.toPx(), c.accent) }
+                }
+                with(Reader) { pawls(x, hh, hh + rh * rows.size, c.accent, 4.dp, 1.dp) }
             })
         }
         TextBlock(top = 10.dp) {
-            Txt(when {
-                w.previous == null -> "Last week is not indexed yet; history is still filling in."
-                w.percent == null -> "${w.thisWeek} this week; the week before had none."
-                w.percent > 0 -> "Up ${w.percent}% on last week."
-                w.percent < 0 -> "Down ${-w.percent}% on last week."
-                else -> "Level with last week."
-            }, Type.data(11.5.sp), color = c.soft)
+            Caps(when {
+                w.previous == null -> "Last week is not indexed yet"
+                w.percent == null -> "${w.thisWeek} this week · none the week before"
+                w.percent > 0 -> "Up ${w.percent}% on last week"
+                w.percent < 0 -> "Down ${-w.percent}% on last week"
+                else -> "Level with last week"
+            }, color = c.ink, size = 9.5.sp)
         }
     }
 }

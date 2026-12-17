@@ -58,7 +58,7 @@ fun SettingsScreen(prefs: Prefs, sync: SyncState, snapshot: Snapshot?, activity:
         }
         Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = bottomInset + 32.dp)) {
             // ---------------------------------------------------------------- account
-            Group("ACCOUNT")
+            Group("ACCOUNT", first = true)
             var name by remember(prefs.login) { mutableStateOf(prefs.login) }
             val valid = Settings.validLogin(name)
             Field(name, { name = it.trim() }, "GitHub username", valid || name.isEmpty())
@@ -134,9 +134,9 @@ fun SettingsScreen(prefs: Prefs, sync: SyncState, snapshot: Snapshot?, activity:
     }
 }
 
-@Composable private fun Group(title: String) {
+@Composable private fun Group(title: String, first: Boolean = false) {
     val c = LocalColors.current
-    Spacer(Modifier.height(30.dp)); Box(Modifier.fillMaxWidth().height(1.dp).background(c.hairline)); Spacer(Modifier.height(18.dp))
+    if (first) Spacer(Modifier.height(8.dp)) else { Spacer(Modifier.height(30.dp)); Box(Modifier.fillMaxWidth().height(1.dp).background(c.hairline)); Spacer(Modifier.height(18.dp)) }
     Caps(title, color = c.ink.copy(alpha = 0.8f)); Spacer(Modifier.height(12.dp))
 }
 

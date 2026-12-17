@@ -54,7 +54,11 @@ data class RepoStat(
     val perTrack: IntArray, val language: String, val share: Double, val preview: List<Commit>,
 ) { val short: String get() = repo.substringAfter('/') }
 
-data class Insight(val id: String, val title: String, val body: String)
+/**
+ * One observation. [title] and [body] are the full sentence form (used for accessibility); [figure], [label] and [detail] are the
+ * same fact cut for display next to a big number, and [day] is where tapping it should go.
+ */
+data class Insight(val id: String, val title: String, val body: String, val figure: String = "", val label: String = "", val detail: String = "", val day: LocalDate? = null)
 
 /** An immutable, indexed view over a [Snapshot]. Built once per snapshot; every query is O(window). */
 class Activity(val snapshot: Snapshot, val today: LocalDate) {
@@ -160,7 +164,8 @@ class Activity(val snapshot: Snapshot, val today: LocalDate) {
         val s = streak
         if (s.current > 0) out += Insight("streak", "${s.current}-day streak" + if (s.capped) "+" else "",
             (if (s.aliveToday) "Active today. " else "Alive until midnight IST — today has no commit yet. ") +
-                "Longest in indexed history: ${s.longest} day${if (s.longest == 1) "" else "s"}" + (if (s.longestCapped) " or more." else "."))
+                "Longest in indexed history: ${s.longest} day${if (s.longest == 1) "" else "s"}" + (if (s.longestCapped) " or more." else "."),
+            figure = s.current.toString() + if (s.capped) "+" else "", label = "DAY STREAK", detail = "LONGEST ${s.longest}${if (s.longestCapped) "+" else ""}")
         else out += Insight("streak", "No active streak", "Longest in indexed history: ${s.longest} day${if (s.longest == 1) "" else "s"}${if (s.longestCapped) " or more" else ""}.")
 
         val w = week
@@ -184,17 +189,22 @@ class Activity(val snapshot: Snapshot, val today: LocalDate) {
                 val wkAvg = (r.total - weekend).toDouble() / wkDays; val weAvg = weekend.toDouble() / weDays
                 if (wkAvg > 0 && weAvg > 0) {
                     val ratio = weAvg / wkAvg
-                    if (ratio >= 1.25) out += Insight("weekend", "Weekends are your busy days", "%.1f commits per weekend day against %.1f on weekdays.".format(weAvg, wkAvg))
-                    else if (ratio <= 0.75) out += Insight("weekend", "Weekdays carry the work", "%.1f commits per weekday against %.1f on weekend days.".format(wkAvg, weAvg))
+                    if (ratio >= 1.25) out += Insight("weekend", "Weekends are your busy days", "%.1f commits per weekend day against %.1f on weekdays.".format(weAvg, wkAvg),
+                        figure = "%.1f".format(weAvg), label = "PER WEEKEND DAY", detail = "%.1f ON WEEKDAYS".format(wkAvg))
+                    else if (ratio <= 0.75) out += Insight("weekend", "Weekdays carry the work", "%.1f commits per weekday against %.1f on weekend days.".format(wkAvg, weAvg),
+                        figure = "%.1f".format(wkAvg), label = "PER WEEKDAY", detail = "%.1f ON WEEKENDS".format(weAvg))
                 }
             }
         }
         busiestDay()?.let { out += Insight("peak", "Peak day: ${it.date.dayOfWeek.name.take(3).cap()} ${it.date.dayOfMonth} ${it.date.month.name.take(3).cap()}",
-            "${spokenCount(it.count.toString())} across ${it.commits.map { c -> c.repo }.toSet().size} repositor${if (it.commits.map { c -> c.repo }.toSet().size == 1) "y" else "ies"}.") }
+            "${spokenCount(it.count.toString())} across ${it.commits.map { c -> c.repo }.toSet().size} repositor${if (it.commits.map { c -> c.repo }.toSet().size == 1) "y" else "ies"}.",
+            figure = it.count.toString(), label = "PEAK · ${it.date.dayOfWeek.name.take(3)} ${it.date.dayOfMonth} ${it.date.month.name.take(3)}",
+            detail = "${it.commits.map { c -> c.repo }.toSet().size} REPOS", day = it.date) }
         val week7 = repos(7)
         if (covers(7) && week7.isNotEmpty() && week7.sumOf { it.count } >= 5) {
             val top = week7.first()
-            out += Insight("focus", "${(top.share * 100).roundToInt()}% of the week went into ${top.short}", "${top.count} of ${week7.sumOf { it.count }} commits in the last 7 days.")
+            out += Insight("focus", "${(top.share * 100).roundToInt()}% of the week went into ${top.short}", "${top.count} of ${week7.sumOf { it.count }} commits in the last 7 days.",
+                figure = "${(top.share * 100).roundToInt()}%", label = "OF THE WEEK · ${top.short.uppercase()}", detail = "${top.count} OF ${week7.sumOf { it.count }}")
         }
         return out
     }

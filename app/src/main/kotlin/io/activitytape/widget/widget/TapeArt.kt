@@ -140,8 +140,17 @@ class TapeArt(context: Context, private val density: Float, fontScale: Float) {
         }
         val sel = days.indexOf(m.selected)
         if (sel >= 0) {
-            val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = Color.WHITE; strokeWidth = dp(1.4f) }
-            ca.drawRoundRect(RectF(tape.left + colW * sel + dp(1.2f), tape.top - dp(2f), tape.left + colW * (sel + 1) - dp(1.2f), tape.bottom + dp(2f)), colW / 2f, colW / 2f, ring)
+            // The column being read (see ui/Reader.kt): its holes fill with the accent, the feed hole engages, and two pawls close on it.
+            val read = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
+            val dayRead = a?.day(days[sel])
+            for (t in 0 until TRACKS) {
+                val n = dayRead?.perTrack?.get(t) ?: 0
+                ca.drawCircle(cx(sel), cy(t), if (n > 0) unit * (0.27f + 0.2f * min(1f, (n - 1) / 3f)) else max(dp(1f), unit * 0.13f), read)
+            }
+            ca.drawCircle(cx(sel), tape.top + rowH * 4f, unit * 0.2f, read)
+            val ph = dp(4f); val half = ph * 0.78f; val gap = dp(1.5f)
+            ca.drawPath(Path().apply { moveTo(cx(sel), tape.top - gap); lineTo(cx(sel) - half, tape.top - gap - ph); lineTo(cx(sel) + half, tape.top - gap - ph); close() }, read)
+            ca.drawPath(Path().apply { moveTo(cx(sel), tape.bottom + gap); lineTo(cx(sel) - half, tape.bottom + gap + ph); lineTo(cx(sel) + half, tape.bottom + gap + ph); close() }, read)
         }
         a?.latest?.let { c ->   // a fresh commit (under three hours old) glows
             val di = days.indexOf(c.day)
@@ -204,9 +213,11 @@ class TapeArt(context: Context, private val density: Float, fontScale: Float) {
             noData && m.error.isNotEmpty() -> "RETRY"
             noData -> "LOAD"
             m.error.isNotEmpty() -> "RETRY"
-            else -> HM.format(Instant.ofEpochMilli(m.fetchedMs))
+            // Numbers from an earlier day say so, so an old widget never passes for a fresh one.
+            else -> whenLabel(Ist.day(m.fetchedMs), m.today).let { d -> (if (d.isEmpty()) "" else "$d ") + HM.format(Instant.ofEpochMilli(m.fetchedMs)) }
         }
-        fun syncLabel(iconOnly: Boolean) = if (iconOnly && !(m.loading || m.error.isNotEmpty() || noData)) "" else syncText()
+        val stale = !noData && Ist.day(m.fetchedMs) != m.today
+        fun syncLabel(iconOnly: Boolean) = if (iconOnly && !(m.loading || m.error.isNotEmpty() || noData || stale)) "" else syncText()
         /** How much of a line the sync control takes: its icon, plus the gap and word when it shows one. */
         fun syncWidth(iconOnly: Boolean) = syncLabel(iconOnly).let { if (it.isEmpty()) 0f else caps(9.5f).measureText(it) + dp(6f) } + dp(10f)
         fun sync(x: Float, baseline: Float, right: Boolean, iconOnly: Boolean = false, maxW: Float = Float.MAX_VALUE): RectF {
@@ -277,7 +288,7 @@ class TapeArt(context: Context, private val density: Float, fontScale: Float) {
                 val gap = (numBottom + dp(14f) - top) / 3f
                 val rows = ledger(a)
                 val lab = caps(8.5f)
-                val vp = type(sp(15f), display, Paint.Align.RIGHT, variation = "'wght' 520, 'opsz' 36, 'SOFT' 100, 'WONK' 0")
+                val vp = type(sp(15f), display, Paint.Align.RIGHT, variation = "'wght' 480, 'opsz' 24, 'SOFT' 100, 'WONK' 0")
                 val dpct = type(sp(9.5f), mono, Paint.Align.RIGHT)
                 // The ledger starts half way across. On narrow widgets it moves left, then gives up the percentage, then shrinks.
                 val minX = pad + W * 0.34f + dp(8f)

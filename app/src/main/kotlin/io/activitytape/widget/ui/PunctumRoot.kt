@@ -61,7 +61,7 @@ fun PunctumRoot(vm: MainViewModel, requestedDay: LocalDate?, onDayConsumed: () -
                 Box(Modifier.padding(horizontal = 12.dp)) {
                     when (page) {
                         0 -> TapePage(activity, sync, prefs.login, selected, arrivals, { selectedEpoch = it.takeUnless { date -> date == today }?.toEpochDay() }, vm::syncNow, bottom, vm::setLogin, prefs.syncHours == 0)
-                        1 -> RhythmPage(activity, bottom)
+                        1 -> RhythmPage(activity, bottom) { day -> selectedEpoch = day.takeUnless { it == today }?.toEpochDay(); scope.launch { if (reduce) pager.scrollToPage(0) else pager.animateScrollToPage(0) } }
                         2 -> ReposPage(activity, prefs.hidden.size, vm::toggleRepo, vm::showAllRepos, bottom)
                         else -> if (learning != null) TrailPage(learning, today, bottom, snapshot?.learningStale == true)
                     }
@@ -102,7 +102,9 @@ private fun Header(tabs: List<String>, sync: SyncState, page: Int, offset: () ->
         Canvas(Modifier.fillMaxWidth().height(14.dp).padding(horizontal = 4.dp)) {
             val w = size.width / tabs.size
             for (i in tabs.indices) drawCircle(onAurora.copy(alpha = 0.35f), 1.6.dp.toPx(), Offset(w * (i + 0.5f), size.height / 2))
-            drawCircle(onAurora, 4.dp.toPx(), Offset(w * (page + offset() + 0.5f), size.height / 2))
+            // The reader's pawl: it points up at the page it is on and moves with the pager under the finger.
+            val x = w * (page + offset() + 0.5f); val h = 6.dp.toPx(); val half = h * 0.78f; val y = size.height / 2 - 1.dp.toPx()
+            drawPath(androidx.compose.ui.graphics.Path().apply { moveTo(x, y - h / 2); lineTo(x - half, y + h / 2); lineTo(x + half, y + h / 2); close() }, onAurora)
         }
         Spacer(Modifier.height(10.dp))
     }

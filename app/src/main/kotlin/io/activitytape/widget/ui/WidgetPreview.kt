@@ -21,6 +21,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntSize
@@ -67,12 +69,18 @@ fun WidgetPreview(activity: Activity?, prefs: Prefs, modifier: Modifier = Modifi
         }
         val a = art
         val sky = Brush.linearGradient(listOf(hues.accent2.copy(alpha = 0.85f), hues.accent.copy(alpha = 0.85f)))
-        Box(Modifier.fillMaxWidth().height((hDp + 20f).dp).clip(RoundedCornerShape(24.dp)).background(sky), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxWidth().height((hDp + 20f).dp).clip(RoundedCornerShape(28.dp)).background(sky), contentAlignment = Alignment.Center) {
             if (a != null) {
                 val papers = remember(a) { Triple(a.paper.asImageBitmap(), a.ink.asImageBitmap(), a.accent.asImageBitmap()) }
                 Canvas(
                     Modifier.size((a.paper.width / density).dp, (a.paper.height / density).dp)
-                        .semantics { contentDescription = "Widget preview. Tap a column to read that day." }
+                        .semantics {
+                            contentDescription = "Widget preview, ${selected.format(java.time.format.DateTimeFormatter.ofPattern("EEEE d MMMM", java.util.Locale.ENGLISH))}: ${io.activitytape.widget.domain.spokenCount(activity?.countLabel(selected) ?: "—")}"
+                            customActions = listOf(
+                                CustomAccessibilityAction("Previous day") { if (activity == null || selected > activity.first) { picked = selected.minusDays(1); true } else false },
+                                CustomAccessibilityAction("Next day") { if (selected < today) { picked = selected.plusDays(1); true } else false },
+                            )
+                        }
                         .pointerInput(a) {
                             detectTapGestures { p ->
                                 val t = a.geo.tape
@@ -104,7 +112,7 @@ fun AppearanceCard(id: String, label: String, selected: Boolean, prefs: Prefs, m
     val ctx = LocalContext.current
     val light = remember(prefs.palette) { resolveColors(ctx, prefs.palette, false) }
     val dark = remember(prefs.palette) { resolveColors(ctx, prefs.palette, true) }
-    val shape = RoundedCornerShape(16.dp)
+    val shape = RoundedCornerShape(20.dp)
     Column(modifier.semantics { this.selected = selected }.pressable(role = androidx.compose.ui.semantics.Role.RadioButton, label = label + if (selected) ", selected" else "", onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally) {
         Canvas(Modifier.fillMaxWidth().height(64.dp).clip(shape).border(if (selected) 2.dp else 1.dp, if (selected) c.ink else c.ink.copy(alpha = 0.28f), shape)) {

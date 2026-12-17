@@ -65,6 +65,12 @@ fun TapeScrubber(
     val pulse = remember { Animatable(1f) }
     LaunchedEffect(arrival) { if (arrival > 0 && !reduce) { pulse.snapTo(0f); pulse.animateTo(1f, tween(1400, easing = FastOutSlowInEasing)) } }
 
+    // Where the pawls are, in columns. While a finger is on the tape they are exactly under it.
+    val pawlAt = remember(cols, activity.today) { Animatable(indexOf(selected).toFloat()) }
+    LaunchedEffect(liveIndex, scrubbing, reduce) {
+        if (scrubbing || reduce) pawlAt.snapTo(liveIndex.toFloat()) else pawlAt.animateTo(liveIndex.toFloat(), spring(dampingRatio = 0.72f, stiffness = 900f))
+    }
+
     val latest = activity.latest
     val desc = "Commit tape, last $cols days. Selected ${selected.format(LONG)}: ${spokenCount(activity.countLabel(selected))}. Swipe sideways to change day."
 
@@ -106,7 +112,16 @@ fun TapeScrubber(
             onDrawWithContent {
                 drawImage(bitmap)
                 val i = liveIndex
-                drawRoundRect(c.accent, Offset(side + colW * i + 1.2.dp.toPx(), top - 3.dp.toPx()), Size((colW - 2.4.dp.toPx()).coerceAtLeast(1f), tapeH + 6.dp.toPx()), CornerRadius(colW / 2f), style = ringStroke)
+                // The column being read: every hole in it lights, and the pawls close on it. They glide when the day changes by
+                // itself, and follow the finger exactly while scrubbing.
+                val d = activity.day(start.plusDays(i.toLong()))
+                for (t in 0 until TRACKS) {
+                    val n = d.perTrack[t]
+                    with(Reader) { lit(Offset(cx(i), cy(t)), if (n > 0) holeRadius(unit, n) else max(1.3.dp.toPx(), unit * 0.13f), c.accent) }
+                }
+                drawCircle(c.accent, unit * 0.2f, Offset(cx(i), top + rowH * 4f))
+                val px = side + colW * (pawlAt.value + 0.5f)
+                with(Reader) { pawls(px, top, top + tapeH, c.accent, 5.dp) }
                 val label = start.plusDays(i.toLong()).let { if (it == activity.today) "TODAY" else "${it.dayOfMonth}" }
                 val tl = measurer.measure(label, Type.caps().copy(color = c.accent, fontSize = 9.sp))
                 val x = (cx(i) - tl.size.width / 2f).coerceIn(side, size.width - side - tl.size.width)
