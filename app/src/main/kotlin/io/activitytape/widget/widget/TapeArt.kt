@@ -185,9 +185,13 @@ class TapeArt(context: Context, private val density: Float, fontScale: Float) {
                 else if (i == 0) ticks += tape.left to "${d.dayOfMonth} ${d.format(MONTH).uppercase()}"
             }
             if (ticks.size > 1 && ticks[1].first - ticks[0].first < dp(64f) && days[0].dayOfMonth != 1) ticks.removeAt(0)
-            for ((x, label) in ticks) if (x + lp.measureText(label) <= tape.right - dp(54f)) ci.text(label, x, tape.bottom + dp(12f), lp)
-            if (sel >= 0 && !m.isToday) ci.text("TODAY ${a?.countLabel(m.today) ?: "—"}", tape.right, tape.bottom + dp(12f), caps(8f, Paint.Align.RIGHT, Color.WHITE))
-            else ci.text("TODAY", tape.right, tape.bottom + dp(12f), caps(8f, Paint.Align.RIGHT, Color.argb(140, 255, 255, 255)))
+            val reading = sel >= 0 && !m.isToday
+            val endText = if (reading) "TODAY ${a?.countLabel(m.today) ?: "—"}" else "TODAY"
+            val endPaint = caps(8f, Paint.Align.RIGHT, if (reading) Color.WHITE else Color.argb(140, 255, 255, 255))
+            // Month labels give way to the right-hand label, whatever its width.
+            val room = tape.right - endPaint.measureText(endText) - dp(10f)
+            for ((x, label) in ticks) if (x + lp.measureText(label) <= room) ci.text(label, x, tape.bottom + dp(12f), lp)
+            ci.text(endText, tape.right, tape.bottom + dp(12f), endPaint)
         }
 
         // ---------- the number ----------
