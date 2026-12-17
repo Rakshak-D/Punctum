@@ -206,7 +206,8 @@ class WidgetAuditTest {
     }
 
     @Test fun multipleWidgetsShareAnIndexButKeepSeparateReadings() {
-        val now = System.currentTimeMillis()
+        // Midday IST, not the wall clock: the test steps 20 minutes forward and must not cross an IST midnight when CI runs late in the evening.
+        val now = io.activitytape.widget.domain.Ist.startOf(today) + 12 * 3_600_000L
         val past = today.minusDays(18)
         app.settings.setWidgetDay(515, past, now)
         try {
