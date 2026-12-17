@@ -30,6 +30,16 @@
             android:layout_gravity="start|center_vertical" android:layout_marginStart="10dp" android:indeterminate="true" android:visibility="gone" />
     </FrameLayout>
 
+    <FrameLayout android:id="@+id/step_prev_box" android:layout_width="match_parent" android:layout_height="match_parent" android:visibility="gone">
+        <FrameLayout android:id="@+id/step_prev" android:layout_width="match_parent" android:layout_height="match_parent" android:focusable="true" />
+    </FrameLayout>
+    <FrameLayout android:id="@+id/step_next_box" android:layout_width="match_parent" android:layout_height="match_parent" android:visibility="gone">
+        <FrameLayout android:id="@+id/step_next" android:layout_width="match_parent" android:layout_height="match_parent" android:focusable="true" />
+    </FrameLayout>
+    <FrameLayout android:id="@+id/step_home_box" android:layout_width="match_parent" android:layout_height="match_parent" android:visibility="gone">
+        <FrameLayout android:id="@+id/step_home" android:layout_width="match_parent" android:layout_height="match_parent" android:focusable="true" />
+    </FrameLayout>
+
     <LinearLayout android:id="@+id/hits" android:baselineAligned="false" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="horizontal">
             <FrameLayout android:id="@+id/hit_0" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" />
             <FrameLayout android:id="@+id/hit_1" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" />

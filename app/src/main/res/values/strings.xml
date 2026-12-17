@@ -2,5 +2,7 @@
 <resources>
     <string name="app_name">Punctum</string>
     <string name="widget_description">Your GitHub commits as a strip of punched tape. Each hole marks a three-hour interval with commits.</string>
+    <string name="disc_widget_label">Punctum Disc</string>
+    <string name="disc_widget_description">Your GitHub commits rolled into a reel: one ring for every day, one hole for every commit, at the minute it was made.</string>
     <string name="widget_retry">Open Punctum to reload the tape</string>
 </resources>

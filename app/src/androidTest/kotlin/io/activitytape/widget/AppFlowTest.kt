@@ -85,22 +85,22 @@ class AppFlowTest {
 
     @Test fun showsSeededNumbersAndNothingInvented() {
         assertTrue("hero does not announce 14 commits", device.hasObject(By.pkg(pkg).descContains(": 14 commits")))
-        revealHeading(By.pkg(pkg).textContains("14 COMMITS"))
-        assertTrue(device.hasObject(By.pkg(pkg).textContains("14 COMMITS")))
+        revealHeading(By.pkg(pkg).textContains("LANTERN"))
+        assertTrue("the day's repositories are not named", device.hasObject(By.pkg(pkg).textContains("LANTERN")))
         shot("app_tape_light")
     }
 
     @Test fun dayReaderFiltersAndReleasesTheCommitList() {
-        stable(By.pkg(pkg).descContains("Open day reader"))!!.click()
+        stable(By.pkg(pkg).descContains("Show the eight intervals"))!!.click()
         val interval = By.pkg(pkg).descStartsWith("21–24 IST,")
         stable(interval)!!.click()
         val count = TestData.snapshot(today).commits.count { it.day == today && it.hour >= 21 }
         assertTrue(count in 1..13)
-        revealHeading(By.pkg(pkg).textStartsWith("$count COMMIT"))
-        assertNotNull(stable(By.pkg(pkg).textStartsWith("$count COMMIT")))
+        revealHeading(By.pkg(pkg).textContains("· $count COMMIT"))
+        assertNotNull(stable(By.pkg(pkg).textContains("· $count COMMIT")))
         shot("app_reader")
         stable(interval)!!.click()
-        assertNotNull(stable(By.pkg(pkg).textStartsWith("14 COMMITS")))
+        assertNotNull(stable(By.pkg(pkg).textContains("LANTERN")))
     }
 
     @Test fun scrubbingMovesTheSelectedDayAndTheCommitList() {
@@ -125,7 +125,7 @@ class AppFlowTest {
     }
 
     @Test fun everyTabOpensWithItsOwnContent() {
-        for ((tab, marker) in listOf("RHYTHM" to "EVERY HOUR, EVERY WEEKDAY", "REPOS" to "REPOSITORIES ·", "TRAIL" to "TRAIL ·", "TAPE" to "COMMITS")) {
+        for ((tab, marker) in listOf("RHYTHM" to "LAST WEEK", "REPOS" to "repositories", "TRAIL" to "SOLVED", "TAPE" to "LANTERN")) {
             device.findObject(By.pkg(pkg).descStartsWith("$tab tab")).click()
             if (tab == "TAPE" && ctx.resources.configuration.screenHeightDp < 800) {
                 assertNotNull(stable(By.pkg(pkg).desc("TAPE tab, selected")))
@@ -142,7 +142,10 @@ class AppFlowTest {
     @Test fun settingsPersistTheme() {
         device.findObject(By.pkg(pkg).desc("Settings")).click()
         assertTrue(device.wait(Until.hasObject(By.pkg(pkg).text("Settings")), PATIENCE))
-        device.findObject(By.pkg(pkg).text("DARK")).click()
+        // The appearance cards sit below the widget preview, so reach them the way a person does: by scrolling the sheet.
+        val sheet = device.findObject(By.pkg(pkg).scrollable(true))
+        val dark = sheet?.scrollUntil(androidx.test.uiautomator.Direction.DOWN, Until.findObject(By.pkg(pkg).text("DARK"))) ?: device.findObject(By.pkg(pkg).text("DARK"))
+        dark.click()
         val until = System.currentTimeMillis() + PATIENCE
         while (System.currentTimeMillis() < until && ctx.app().settings.theme != "dark") Thread.sleep(150)
         assertEquals("dark", ctx.app().settings.theme)
@@ -164,10 +167,10 @@ class AppFlowTest {
             if (hide != null) return@repeat
             val row = device.findObject(By.pkg(pkg).descContains("atlas, "))
             desc = row?.contentDescription
-            if (desc?.endsWith("Expand") == true) row!!.click()
-            hide = device.wait(Until.findObject(By.pkg(pkg).text("HIDE FROM STATS")), 6_000)
+            if (desc?.endsWith("Show latest commits") == true) row!!.click()
+            hide = device.wait(Until.findObject(By.pkg(pkg).text("HIDE")), 6_000)
         }
-        assertNotNull("expanded repository did not offer HIDE FROM STATS (row said: $desc)", hide)
+        assertNotNull("expanded repository did not offer HIDE (row said: $desc)", hide)
         hide!!.click()
         // the ViewModel writes the setting asynchronously, so poll instead of reading it the instant the button is tapped
         val saveBy = System.currentTimeMillis() + PATIENCE
@@ -234,6 +237,8 @@ class AppFlowTest {
      */
     @Test fun scrubbingCostsAboutAsMuchAsScrolling() {
         val b = device.findObject(By.pkg(pkg).descStartsWith("Commit tape")).visibleBounds
+        // Stay clear of the screen's edges: a drag that starts in the system's back-gesture zone leaves the app instead of scrubbing.
+        b.inset((device.displayWidth * 0.08f).toInt(), 0)
         val w = device.displayWidth; val h = device.displayHeight
         // warm up so first-use costs (glyph caches, JIT) are not counted
         device.swipe(b.right - 40, b.centerY(), b.left + 40, b.centerY(), 30); device.swipe(b.left + 40, b.centerY(), b.right - 40, b.centerY(), 30)

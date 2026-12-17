@@ -1,16 +1,42 @@
-# The reading desk
+# The reading desk, lit
 
-Punctum is a pocket version of a teleprinter operator’s desk for people reading their public work one day at a time. The tape moves through a fixed reader. Time runs down the sheet and dates run across it.
+Punctum is a pocket version of a teleprinter operator's desk: a sheet of punched paper moving through a reader, lit from behind. Time runs down the sheet and dates run across it. The paper is real: its holes are cut clean through, and whatever lies behind the sheet shows through them.
+
+## Atmosphere
+
+- The field behind the paper is a **dusk of colour**: a quiet ground (#0B0A09 in dark, #E9E1D3 in light) lit by three soft lights drawn from the palette's accent, its second accent and their mix. It is a pure function of position (`Aurora`), so it is drawn from a 36-column grid and stretched, shifts a few pixels as pages change, and can be unit-tested for contrast.
+- The masthead is printed straight on the dusk. Its ink and a thin scrim at the very top are chosen by calculation so every palette keeps at least 4.5:1 against the brightest light (`AtmosphereDeviceTest`). Nothing else is printed on the field: every other mark sits on paper.
+- The paper is opaque everywhere except the holes. Never back it with a flat fill; a hole that shows black is a bug. Each hole carries a hairline ink rim so it still reads where the dusk and the paper happen to match.
+- Gradients live only in this field and in the widget picker's miniatures of it. Cards, shadows and glass are not used: paper, holes, pawls and ink.
 
 ## Materials
 
-- Ember uses paper #F4EEE3, ink #1C1A16, vermilion #B73717 and muted ink at 72%. Dark reverses to #181612, #F1EBDF and #FF7A4A. Use the existing palette pairs and system tones for alternate stocks.
-- The masthead is printed in reverse, on ink in light mode and #000000 in dark mode. A single high-contrast pawl marks the current tab. Keep the field under the tape flat so even small holes read clearly. Only the launcher supplies wallpaper.
-- New lettering uses the bundled Google Fonts Fraunces for figures and JetBrains Mono for the scale and mechanical labels. Keep Instrument Sans for existing prose and commit titles. Use a 1.25 type scale from 10 sp with optical adjustments for the variable numerals.
-- Use a 4 dp spacing unit, 24 dp sheet margins, 12 dp gutters and 28 dp sheet corners. Use hairlines only at material boundaries. System widget clipping and circular punches follow the hardware.
+- Ember uses paper #F4EEE3, ink #1C1A16, vermilion #B73717 and muted ink at 72%. Dark reverses to #181612, #F1EBDF and #FF7A4A. Alternate stocks use the existing palette pairs and system tones.
+- Fraunces for figures and headlines, JetBrains Mono for the scale and mechanical labels, Instrument Sans for prose and commit titles. A 1.25 type scale from 10 sp with optical adjustments for the variable numerals.
+- A 4 dp unit, 24 dp sheet margins, 12 dp gutters and 28 dp sheet corners. Hairlines only at material boundaries.
 
-## Reading
+## The language of the tape
 
-Let the day figure sit off centre against the time range. Print hour marks directly on the tape. Move in whole lengths through history without losing the selected column. A pair of pawls, engaged holes and the date all identify the same day. On a tall widget, leave today visible when the reader moves away. A lower bound ends in + and missing data uses a dash.
+A first-time viewer should be able to read the tape from the tape alone.
 
-A two-tone keyboard focus outline remains visible on both sides of the sheet. Use movement only to show a change of reading, arrival, or opening the reader. Provide a static equivalent with motion disabled. Avoid decorative cards, gradients, faux depth, ornamental icons, badges and repeated legends. Use the existing drawn instrument marks. Check narrow and wide Android captures, launcher resizing and enlarged type.
+- **A column is a day. Eight rows are three hours each**, midnight at the top, in Indian Standard Time.
+- **A hole is an interval with commits; its size is how many** (one to four). A faint dimple is a quiet interval. A **dashed strip** is a day not read yet, which is not the same as quiet.
+- **Weekends are printed on darker stock.** A notch at the top and bottom edge marks every Monday, with its date beneath. There is no centre line: nothing on the tape suggests a track to follow.
+- **The reader.** Two pawls close on the day being read and its holes fill with the accent. Touching a hole reads that interval alone; the other intervals dim. Today keeps a solid tick at the edge when another day is being read, and its count stays printed.
+- A number ending in + counts what is indexed so far. A dash means nothing is known.
+
+## The Disc
+
+The widget's second design rolls the tape into a reel. Each day is a ring, today outermost; each commit is a hole at its minute on a 24-hour dial (midnight at the top, as on the tape). A busy evening is a slot, a quiet day an unbroken ring, a habit a spoke of holes. The ring being read is lit in the accent with the same two pawls at midnight; today's ring stays the heavier one however far back you step. It is stepped with ‹ › and returns with the label between them. Everything the tape widget promises (real holes, per-widget day, truthful unread days, accessible labels) the Disc keeps.
+
+## Words
+
+Pictures first. A screen carries a headline, at most one line of explanation, and the state it needs to be honest (offline, partial, unread). Method, privacy, limits and licences belong in **About**, drawn as a key in the tape's own language. Empty and waiting states are drawn with the same feeding tape as the rest, not described.
+
+## Motion
+
+Movement shows a change of reading, an arrival or an opening, and nothing else: holes punch in when the day reader opens, a reading head sweeps the tape when a sync finishes, a new commit's hole pulses once, the Rhythm reader glides to the busiest hour, and the dusk drifts as pages change. Each has a static equivalent when animation is off. Widgets never animate and never refresh on a timer: they redraw on a sync, a tap, a size change and at IST midnight.
+
+## Accessibility
+
+A two-tone keyboard focus outline stays visible on both sides of the sheet. Every drawn control has a spoken label and an action; every chart reads out on touch or by custom action. Check narrow and wide captures, landscape, launcher resizing and enlarged type.

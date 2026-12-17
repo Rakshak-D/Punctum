@@ -1,5 +1,22 @@
 # Changelog
 
+## 2.5.0 · The dusk returns
+
+**Look**
+- The colour is back. A dusk of soft lights from your palette sits behind the paper, the holes are real again, and the masthead is printed on it with contrast checked for every palette. 2.4.0's flat black field made holes read as black dots.
+- **The tape no longer looks like a track.** The dotted centre line and the per-column feed holes are gone. Weekends are darker stock, a notch marks each Monday with its date underneath, an unread day is a dashed strip rather than a run of empty dots, and touching a hole reads just that interval. The same marks are on the widget.
+- **Less text, more picture.** Explanations and footnotes are gone from every screen; the day's repositories, a drawn progress row and short status words replace them. Empty, offline, rate-limited and first-sync states are drawn with a feeding tape. Methods, privacy, limits and licences moved to **About** (Settings → About), which explains the tape with drawn examples.
+- Rhythm is one punch card with weekday totals and hour stacks around it, and a reader that glides to your busiest hour. Repos are tapes of their own, one daily strip per repository on a shared scale. Trail is a punched card: a row per topic, a hole per problem, sized by difficulty.
+- Settings is shorter. The widget has its own section with a visual design picker and a live preview over the same dusk.
+
+**Widget**
+- **New: Punctum Disc.** A second widget in the launcher's picker (2×2 and up) that rolls the tape into a reel: a ring for each day, a hole for each commit at its minute. Step through days with ‹ ›, return with the label, tap the number to open the app on that day. It shares the sync, the per-widget day and the real transparent holes. The classic tape widget is unchanged in function and gains the new tape marks and a solid tick for today while another day is read.
+- Installed widgets keep working and keep their selections and sizes.
+
+**Under the hood**
+- New tests for the dusk's contrast in every palette, the 24-hour dial, repository strips, and the Disc's geometry, controls and launcher registration across sizes, font scales and states. The app-flow tests follow the new screens.
+
+
 ## 2.4.0
 
 - Page through 180 days of tape, read the hour scale, return to today or open a date from the weekly comparison. Quiet days link to the last active day.

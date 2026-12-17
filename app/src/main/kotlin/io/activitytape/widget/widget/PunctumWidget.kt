@@ -29,7 +29,7 @@ import java.util.Locale
  * artwork is rendered to bitmaps (paper/ink/accent masks that the launcher tints, which keeps light/dark and
  * wallpaper colour live), the tape columns are the controls, and the only scrolling is a native collection.
  */
-class PunctumWidget : AppWidgetProvider() {
+open class PunctumWidget : AppWidgetProvider() {
 
     override fun onEnabled(context: Context) {
         SyncScheduler.ensurePeriodic(context)
@@ -57,7 +57,8 @@ class PunctumWidget : AppWidgetProvider() {
 
     override fun onDeleted(context: Context, ids: IntArray) { ids.forEach { context.app().settings.forget(it) } }
 
-    override fun onDisabled(context: Context) { context.getSystemService(AlarmManager::class.java).cancel(newDayIntent(context)) }
+    /** One provider can be removed while the other stays, so the shared midnight alarm only goes with the last widget. */
+    override fun onDisabled(context: Context) { if (ids(context).isEmpty()) context.getSystemService(AlarmManager::class.java).cancel(newDayIntent(context)) }
 
     override fun onReceive(context: Context, intent: Intent) {
         when (intent.action) {
@@ -87,7 +88,13 @@ class PunctumWidget : AppWidgetProvider() {
         private val TIME = DateTimeFormatter.ofPattern("HH:mm", Locale.ENGLISH).withZone(Ist.ZONE)
         private val LONG_DATE = DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.ENGLISH)
 
-        fun ids(c: Context): IntArray = AppWidgetManager.getInstance(c).getAppWidgetIds(ComponentName(c, PunctumWidget::class.java))
+        fun ids(c: Context): IntArray = AppWidgetManager.getInstance(c).let { m ->
+            m.getAppWidgetIds(ComponentName(c, PunctumWidget::class.java)) + m.getAppWidgetIds(ComponentName(c, DiscWidget::class.java))
+        }
+
+        /** Which picture a placed widget draws is decided by which launcher entry it came from. */
+        fun designOf(c: Context, id: Int): Design =
+            if (AppWidgetManager.getInstance(c).getAppWidgetInfo(id)?.provider?.className == DiscWidget::class.java.name) Design.DISC else Design.TAPE
 
         private val renders = java.util.concurrent.Executors.newSingleThreadExecutor()
         private val queued = java.util.concurrent.atomic.AtomicBoolean()
@@ -180,7 +187,7 @@ class PunctumWidget : AppWidgetProvider() {
             for (factor in RENDER_SCALES) {
                 val scale = initial * factor
                 try {
-                    val views = viewsFor(c, id, opts, m, scale)
+                    val views = viewsFor(c, id, opts, m, scale, design = designOf(c, id))
                     if (revision != c.app().settings.revision) return
                     manager.updateAppWidget(id, views)
                     if (Build.VERSION.SDK_INT < 31) {
@@ -199,11 +206,11 @@ class PunctumWidget : AppWidgetProvider() {
         private val RENDER_SCALES = floatArrayOf(1f, 0.75f, 0.5f, 0.35f)
 
         /** What the launcher is handed for [opts]. [sdk] is a parameter so the pre-Android 12 form can be tested on newer devices. */
-        fun viewsFor(c: Context, id: Int, opts: Bundle, m: WidgetModel, scale: Float = 1f, sdk: Int = Build.VERSION.SDK_INT): RemoteViews {
-            if (Build.VERSION.SDK_INT >= 31 && sdk >= 31) return RemoteViews(sizesFor(opts).associateWith { build(c, id, it.width, it.height, m, scale) })
+        fun viewsFor(c: Context, id: Int, opts: Bundle, m: WidgetModel, scale: Float = 1f, sdk: Int = Build.VERSION.SDK_INT, design: Design = Design.TAPE): RemoteViews {
+            if (Build.VERSION.SDK_INT >= 31 && sdk >= 31) return RemoteViews(sizesFor(opts).associateWith { build(c, id, it.width, it.height, m, scale, design) })
             // Before Android 12 the launcher takes exactly one render for each screen orientation.
             val (portrait, landscape) = orientationSizes(opts)
-            return RemoteViews(build(c, id, landscape.width, landscape.height, m, scale), build(c, id, portrait.width, portrait.height, m, scale))
+            return RemoteViews(build(c, id, landscape.width, landscape.height, m, scale, design), build(c, id, portrait.width, portrait.height, m, scale, design))
         }
 
         /** Portrait is minimum width by maximum height, landscape maximum width by minimum height. */
@@ -231,10 +238,11 @@ class PunctumWidget : AppWidgetProvider() {
             return all.ifEmpty { listOf(portrait) }.sortedBy { it.width * it.height }.let { if (it.size <= 3) it else listOf(it.first(), it[it.size / 2], it.last()) }
         }
 
-        fun build(c: Context, id: Int, wDp: Float, hDp: Float, m: WidgetModel, scale: Float = 1f): RemoteViews {
+        fun build(c: Context, id: Int, wDp: Float, hDp: Float, m: WidgetModel, scale: Float = 1f, design: Design = Design.TAPE): RemoteViews {
             val density = c.resources.displayMetrics.density * scale
             val kind = Kind.of(wDp, hDp)
-            val art = TapeArt(c, density, c.resources.configuration.fontScale).render(kind, wDp, hDp, m)
+            val art = if (design == Design.DISC) DiscArt(c, density, c.resources.configuration.fontScale).render(kind, wDp, hDp, m)
+            else TapeArt(c, density, c.resources.configuration.fontScale).render(kind, wDp, hDp, m)
             val geo = art.geo
             val rv = RemoteViews(c.packageName, R.layout.widget_punctum)
             rv.setImageViewBitmap(R.id.layer_paper, art.paper)
@@ -278,9 +286,30 @@ class PunctumWidget : AppWidgetProvider() {
                 rv.setViewVisibility(R.id.sync_spin, if (m.loading) View.VISIBLE else View.GONE)
             } else rv.setViewVisibility(R.id.sync_box, View.GONE)
 
+            // The Disc has no columns to touch: three controls step back, step forward and return to today.
+            val disc = geo.design == Design.DISC
+            fun control(box: Int, hit: Int, r: android.graphics.RectF?, intent: PendingIntent, description: String) {
+                if (r == null) { rv.setViewVisibility(box, View.GONE); return }
+                rv.setViewVisibility(box, View.VISIBLE); place(box, r)
+                rv.setOnClickPendingIntent(hit, intent); rv.setContentDescription(hit, description)
+            }
+            fun select(day: LocalDate, code: Int) = PendingIntent.getBroadcast(c, id * 100 + code, Intent(c, PunctumWidget::class.java).setAction(ACTION_SELECT)
+                .setData("punctum://select/$id/${day.toEpochDay()}".toUri()).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id).putExtra(EXTRA_DAY, day.toEpochDay()), flags)
+            if (disc) {
+                val older = m.selected.minusDays(1)
+                control(R.id.step_prev_box, R.id.step_prev, geo.prev.takeIf { older >= m.today.minusDays(29) },
+                    select(older, 90), "Previous day, ${older.format(LONG_DATE)}, ${spokenCount(a?.countLabel(older) ?: "—")}.")
+                val newer = m.selected.plusDays(1)
+                control(R.id.step_next_box, R.id.step_next, geo.next.takeIf { m.selected < m.today },
+                    select(newer, 91), "Next day, ${newer.format(LONG_DATE)}, ${spokenCount(a?.countLabel(newer) ?: "—")}.")
+                control(R.id.step_home_box, R.id.step_home, geo.home, select(m.today, 92), "Back to today, ${spokenCount(a?.countLabel(m.today) ?: "—")}.")
+            } else for (b in intArrayOf(R.id.step_prev_box, R.id.step_next_box, R.id.step_home_box)) rv.setViewVisibility(b, View.GONE)
+
             // Tape columns are the date controls.
             place(R.id.hits, geo.tape)
+            rv.setViewVisibility(R.id.hits, if (disc) View.GONE else View.VISIBLE)
             for (i in 0 until 30) {
+                if (disc) break
                 val hit = hitId(i)
                 if (i >= geo.days.size) { rv.setViewVisibility(hit, View.GONE); continue }
                 rv.setViewVisibility(hit, View.VISIBLE)

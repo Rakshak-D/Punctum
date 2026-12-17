@@ -34,9 +34,6 @@ import androidx.compose.foundation.text.BasicText
 import android.view.HapticFeedbackConstants
 import kotlin.math.*
 
-/** The reverse of the sheet is visible through every punched track. */
-fun Modifier.readingDesk(c: PunctumColors): Modifier = background(c.desk)
-
 /** Two hairlines stay visible on the reverse masthead, the paper and filled controls. */
 @Composable
 internal fun Modifier.focusMark(): Modifier {
@@ -64,17 +61,31 @@ fun Modifier.pressable(enabled: Boolean = true, role: Role? = Role.Button, label
 fun holeRadius(unit: Float, n: Int): Float = unit * (0.27f + 0.2f * min(1f, (n - 1).coerceAtLeast(0) / 3f))
 
 /** Paper with real holes, rendered once into a bitmap. The holes are transparent, so whatever is behind shows through. */
-fun androidx.compose.ui.draw.CacheDrawScope.paperWithHoles(paper: Color, holes: DrawScope.() -> Unit): ImageBitmap {
+fun androidx.compose.ui.draw.CacheDrawScope.paperWithHoles(paper: Color, rim: Color = Color.Unspecified, holes: DrawScope.() -> Unit): ImageBitmap {
     val bmp = ImageBitmap(size.width.roundToInt().coerceAtLeast(1), size.height.roundToInt().coerceAtLeast(1))
     val canvas = Canvas(bmp)
-    androidx.compose.ui.graphics.drawscope.CanvasDrawScope().draw(this, layoutDirection, canvas, size) {
-        drawRect(paper)
-        holes()
-    }
+    val before = rimColour.get()
+    rimColour.set(rim)
+    try {
+        androidx.compose.ui.graphics.drawscope.CanvasDrawScope().draw(this, layoutDirection, canvas, size) {
+            drawRect(paper)
+            holes()
+        }
+    } finally { rimColour.set(before) }
     return bmp
 }
 
-fun DrawScope.punch(center: Offset, r: Float) = drawCircle(Color.Black, r, center, blendMode = BlendMode.Clear)
+private val rimColour = ThreadLocal<Color>().also { it.set(Color.Unspecified) }
+
+/**
+ * Cuts a real hole. A fine ink rim just outside the cut keeps it legible when the light behind the paper happens to be close
+ * to the paper's own tone, and gives the edge the thickness of cut stock.
+ */
+fun DrawScope.punch(center: Offset, r: Float) {
+    drawCircle(Color.Black, r, center, blendMode = BlendMode.Clear)
+    val rim = rimColour.get() ?: Color.Unspecified
+    if (rim != Color.Unspecified) drawCircle(rim, r + 0.5f * density, center, style = Stroke(1f * density))
+}
 
 @Composable
 fun Caps(text: String, modifier: Modifier = Modifier, color: Color = LocalColors.current.soft, size: androidx.compose.ui.unit.TextUnit = androidx.compose.ui.unit.TextUnit.Unspecified, maxLines: Int = 1) {
@@ -182,8 +193,8 @@ val Inset = 24.dp
 fun PaperLayer(modifier: Modifier = Modifier, build: DrawScope.() -> Unit = {}, overlay: (DrawScope.() -> Unit)? = null) {
     val c = LocalColors.current
     androidx.compose.foundation.layout.Spacer(modifier.drawWithCache {
-        val bmp = paperWithHoles(c.paper, build)
-        onDrawWithContent { if (c.dark) drawRect(c.ink); drawImage(bmp); overlay?.invoke(this) }
+        val bmp = paperWithHoles(c.paper, c.ink.copy(alpha = if (c.dark) 0.5f else 0.34f), build)
+        onDrawWithContent { drawImage(bmp); overlay?.invoke(this) }
     })
 }
 

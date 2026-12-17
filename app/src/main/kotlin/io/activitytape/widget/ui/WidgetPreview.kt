@@ -32,6 +32,8 @@ import io.activitytape.widget.data.Prefs
 import io.activitytape.widget.domain.Activity
 import io.activitytape.widget.domain.Ist
 import io.activitytape.widget.widget.Art
+import io.activitytape.widget.widget.Design
+import io.activitytape.widget.widget.DiscArt
 import io.activitytape.widget.widget.Kind
 import io.activitytape.widget.widget.TapeArt
 import io.activitytape.widget.widget.WidgetModel
@@ -40,15 +42,70 @@ import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import java.time.Instant
 
-/** A size sample, rendered with the current account, font scale, palette and snapshot. */
+/** The picture a widget design draws, rendered off the main thread with the account's data, font scale and palette. */
 @Composable
-fun WidgetPreview(activity: Activity?, prefs: Prefs, sync: SyncState) {
+private fun rememberArt(design: Design, activity: Activity?, prefs: Prefs, sync: SyncState, selected: LocalDate, w: Float, h: Float): Art? {
     val ctx = LocalContext.current
     val display = LocalDensity.current
+    val loading = sync is SyncState.Running
+    val error = (sync as? SyncState.Failed)?.message.orEmpty()
+    val art by key(design, prefs.login, activity, w, h, display) {
+        produceState<Art?>(null, selected, sync) {
+            val m = WidgetModel(activity, selected, loading, error, activity?.snapshot?.fetchedMs ?: 0L, System.currentTimeMillis(), prefs.login.isEmpty())
+            val kind = Kind.of(w, h)
+            value = withContext(Dispatchers.Default) {
+                if (design == Design.DISC) DiscArt(ctx, display.density, display.fontScale).render(kind, w, h, m)
+                else TapeArt(ctx, display.density, display.fontScale).render(kind, w, h, m)
+            }
+        }
+    }
+    return art
+}
+
+@Composable
+private fun ArtCanvas(a: Art, modifier: Modifier) {
+    val hues = LocalColors.current
+    val papers = remember(a) { Triple(a.paper.asImageBitmap(), a.ink.asImageBitmap(), a.accent.asImageBitmap()) }
+    Canvas(modifier) {
+        drawImage(papers.first, colorFilter = ColorFilter.tint(hues.paper))
+        drawImage(papers.second, colorFilter = ColorFilter.tint(hues.ink))
+        drawImage(papers.third, colorFilter = ColorFilter.tint(hues.accent))
+    }
+}
+
+/**
+ * The two widget designs side by side, each drawn from the account's real activity, so choosing one is choosing a picture
+ * and not a name. What is chosen here is previewed below and is what "add to home screen" places.
+ */
+@Composable
+fun DesignPicker(activity: Activity?, prefs: Prefs, sync: SyncState, design: Design, onDesign: (Design) -> Unit) {
+    val hues = LocalColors.current
+    val today = activity?.today ?: Ist.today()
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        for ((d, label) in listOf(Design.TAPE to "TAPE", Design.DISC to "DISC")) {
+            val on = d == design
+            val shape = RoundedCornerShape(22.dp)
+            Column(Modifier.weight(1f).semantics { selected = on }.pressable(role = androidx.compose.ui.semantics.Role.RadioButton,
+                label = (if (d == Design.DISC) "Disc widget: a ring for every day, a hole for every commit" else "Tape widget: a column for every day, eight intervals tall") + if (on) ", selected" else "") { onDesign(d) },
+                horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(Modifier.fillMaxWidth().height(156.dp).clip(shape).aurora(hues) { 0f }.border(if (on) 2.dp else 1.dp, if (on) hues.ink else hues.ink.copy(alpha = 0.22f), shape), contentAlignment = Alignment.Center) {
+                    val a = rememberArt(d, activity, prefs, sync, today, 136f, 136f)
+                    if (a != null) ArtCanvas(a, Modifier.size(136.dp))
+                }
+                Spacer(Modifier.height(6.dp))
+                Caps(label, color = if (on) hues.ink else hues.soft, size = 9.sp)
+            }
+        }
+    }
+}
+
+/** A size sample of the chosen design, drawn over the same atmosphere the widget will sit on. */
+@Composable
+fun WidgetPreview(activity: Activity?, prefs: Prefs, sync: SyncState, design: Design) {
     val hues = LocalColors.current
     val today = activity?.today ?: Ist.today()
     var kind by remember { mutableStateOf(Kind.WIDE) }
-    var picked by remember(prefs.login, today, kind) { mutableStateOf<LocalDate?>(null) }
+    var picked by remember(prefs.login, today, kind, design) { mutableStateOf<LocalDate?>(null) }
     val selected = picked ?: today
     val loading = sync is SyncState.Running
     val error = (sync as? SyncState.Failed)?.message.orEmpty()
@@ -62,38 +119,27 @@ fun WidgetPreview(activity: Activity?, prefs: Prefs, sync: SyncState) {
             .format(java.time.format.DateTimeFormatter.ofPattern("d MMM HH:mm", java.util.Locale.ENGLISH))
     }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Caps("PREVIEW", Modifier.weight(1f))
+        Spacer(Modifier.weight(1f))
         Box(Modifier.heightIn(min = 48.dp).pressable(label = "Preview size ${kind.name}. Show next layout") {
             kind = Kind.entries[(kind.ordinal + 1) % Kind.entries.size]
         }, contentAlignment = Alignment.Center) { Caps("${kind.name}  ↔", color = hues.accent) }
     }
-    BoxWithConstraints(Modifier.fillMaxWidth().background(hues.ink), contentAlignment = Alignment.Center) {
-        val density = display.density
+    BoxWithConstraints(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).aurora(hues) { 0f }, contentAlignment = Alignment.Center) {
         val w = (maxWidth.value - 24f).coerceIn(110f, if (kind == Kind.SMALL) 164f else 360f)
         val h = when (kind) { Kind.STRIP -> 72f; Kind.SMALL -> 164f; Kind.WIDE -> 148f; Kind.TALL -> 224f }
         val actual = Kind.of(w, h)
-        val art by key(prefs.login, activity, w, h, display) {
-            produceState<Art?>(null, selected, sync) {
-                val m = WidgetModel(activity, selected, loading, error, activity?.snapshot?.fetchedMs ?: 0L,
-                    System.currentTimeMillis(), prefs.login.isEmpty())
-                value = withContext(Dispatchers.Default) { TapeArt(ctx, density, display.fontScale).render(actual, w, h, m) }
-            }
-        }
-        val a = art
+        val a = rememberArt(design, activity, prefs, sync, selected, w, h)
         Box(Modifier.size(w.dp + 24.dp, h.dp + 24.dp), contentAlignment = Alignment.Center) {
             if (a != null) {
                 val papers = remember(a) { Triple(a.paper.asImageBitmap(), a.ink.asImageBitmap(), a.accent.asImageBitmap()) }
+                val oldest = if (design == Design.DISC) today.minusDays(29) else a.geo.days.first()
                 Canvas(Modifier.size(w.dp, h.dp)
                     .semantics {
-                        contentDescription = "Widget preview, ${actual.name}. $status. $selected, " +
+                        contentDescription = "${design.name.lowercase().replaceFirstChar { it.uppercase() }} widget preview, ${actual.name}. $status. $selected, " +
                             io.activitytape.widget.domain.spokenCount(activity?.countLabel(selected) ?: "—")
                         customActions = listOf(
-                            CustomAccessibilityAction("Previous day") {
-                                if (selected > a.geo.days.first()) { picked = selected.minusDays(1); true } else false
-                            },
-                            CustomAccessibilityAction("Next day") {
-                                if (selected < today) { picked = selected.plusDays(1); true } else false
-                            },
+                            CustomAccessibilityAction("Previous day") { if (selected > oldest) { picked = selected.minusDays(1); true } else false },
+                            CustomAccessibilityAction("Next day") { if (selected < today) { picked = selected.plusDays(1); true } else false },
                         )
                     }.onKeyEvent { event ->
                         val next = when (event.key) {
@@ -101,14 +147,23 @@ fun WidgetPreview(activity: Activity?, prefs: Prefs, sync: SyncState) {
                             Key.DirectionRight -> selected.plusDays(1)
                             else -> return@onKeyEvent false
                         }
-                        if (event.type == KeyEventType.KeyDown && next in a.geo.days.first()..today) picked = next
+                        if (event.type == KeyEventType.KeyDown && next in oldest..today) picked = next
                         true
                     }.focusMark().focusable().pointerInput(a) {
                         detectTapGestures { p ->
-                            val t = a.geo.tape
-                            if (t.contains(p.x, p.y)) {
-                                val index = ((p.x - t.left) / t.width() * a.geo.days.size).toInt()
-                                picked = a.geo.days[index].takeUnless { it == selected }
+                            if (a.geo.design == Design.DISC) {
+                                val g = a.geo
+                                when {
+                                    g.prev?.contains(p.x, p.y) == true && selected > oldest -> picked = selected.minusDays(1)
+                                    g.next?.contains(p.x, p.y) == true && selected < today -> picked = selected.plusDays(1).takeUnless { it == today }
+                                    g.home?.contains(p.x, p.y) == true -> picked = null
+                                }
+                            } else {
+                                val t = a.geo.tape
+                                if (t.contains(p.x, p.y)) {
+                                    val index = ((p.x - t.left) / t.width() * a.geo.days.size).toInt()
+                                    picked = a.geo.days[index].takeUnless { it == selected }
+                                }
                             }
                         }
                     }) {
