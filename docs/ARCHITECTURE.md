@@ -66,7 +66,8 @@ Anything that follows a finger (the selected index, the hero numeral, the date) 
 A printer's proof of a day's work: one sheet, a punched focusing slot, an off-centre figure. Ink on paper, with two accents; every other tone is the ink at some opacity.
 
 - Type: Fraunces (variable, optical size and softness) for figures and headlines, Instrument Sans for prose, JetBrains Mono tracked and upper-case for machine markings. The widget numerals are drawn into the bitmap so no launcher substitutes a font.
-- Palettes: ember (default), moss, signal, orchid and wallpaper (Android 12+ dynamic colour).
+- Palettes: ember (default), signal, moss, orchid, tide, slate and wallpaper (Android 12+ dynamic colour). `WidgetColours` is the single place that turns palette + the app's Light/Dark/System choice into widget colours: on Android 12+ a light/dark pair the launcher picks from (System) or both set to one side (Light/Dark); wallpaper uses system-tone resources (`pt_l_*`, `pt_d_*`, `pt_*`); below 12 one resolved colour. Changing appearance re-renders every widget.
+- Settings previews the widget with the same `TapeArt` renderer and the same hues, so what is shown is what the launcher will draw.
 - No score, achievement marks, shadows or extra gradients. Reduced motion (animator scale 0) is honoured; font scale is honoured up to 1.3× on the widget.
 - Considered and rejected: a contribution-grid clone (indistinguishable from GitHub's), ring charts (poor at 4 × 2), a card dashboard.
 

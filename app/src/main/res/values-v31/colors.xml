@@ -5,4 +5,13 @@
     <color name="pt_ink_soft">#99202020</color>
     <color name="pt_accent">@android:color/system_accent1_600</color>
     <color name="pt_window">@android:color/system_neutral1_50</color>
+    <!-- The same wallpaper tones pinned to one appearance, for when the app's Light/Dark choice differs from the system's. -->
+    <color name="pt_l_paper">@android:color/system_neutral1_50</color>
+    <color name="pt_l_ink">@android:color/system_neutral1_900</color>
+    <color name="pt_l_ink_soft">#99202020</color>
+    <color name="pt_l_accent">@android:color/system_accent1_600</color>
+    <color name="pt_d_paper">@android:color/system_neutral1_900</color>
+    <color name="pt_d_ink">@android:color/system_neutral1_50</color>
+    <color name="pt_d_ink_soft">#99E0E0E0</color>
+    <color name="pt_d_accent">@android:color/system_accent1_200</color>
 </resources>

@@ -46,7 +46,7 @@ class SettingsActions(
 )
 
 @Composable
-fun SettingsScreen(prefs: Prefs, sync: SyncState, snapshot: Snapshot?, actions: SettingsActions, onClose: () -> Unit, topInset: androidx.compose.ui.unit.Dp, bottomInset: androidx.compose.ui.unit.Dp) {
+fun SettingsScreen(prefs: Prefs, sync: SyncState, snapshot: Snapshot?, activity: io.activitytape.widget.domain.Activity?, actions: SettingsActions, onClose: () -> Unit, topInset: androidx.compose.ui.unit.Dp, bottomInset: androidx.compose.ui.unit.Dp) {
     val c = LocalColors.current
     val ctx = LocalContext.current
     Column(Modifier.fillMaxSize().padding(top = topInset).clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)).background(c.paper)) {
@@ -69,26 +69,25 @@ fun SettingsScreen(prefs: Prefs, sync: SyncState, snapshot: Snapshot?, actions: 
                 Txt(if (!valid && name.isNotEmpty()) "Letters, digits and single hyphens only." else "Public, read-only. No sign-in and no token.", Type.data(11.sp), Modifier.weight(1f), color = if (!valid && name.isNotEmpty()) c.accent else c.soft)
             }
             // ---------------------------------------------------------------- appearance
-            Group("APPEARANCE")
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                for ((id, label) in listOf("system" to "SYSTEM", "light" to "LIGHT", "dark" to "DARK")) Choice(label, prefs.theme == id) { actions.onTheme(id) }
+            Group("LOOK")
+            WidgetPreview(activity, prefs)
+            Spacer(Modifier.height(18.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                for ((id, label) in listOf("system" to "SYSTEM", "light" to "LIGHT", "dark" to "DARK")) AppearanceCard(id, label, prefs.theme == id, prefs, Modifier.weight(1f)) { actions.onTheme(id) }
             }
             Spacer(Modifier.height(18.dp))
-            Caps("COLOUR", size = 9.sp); Spacer(Modifier.height(10.dp))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Swatch("Wallpaper", prefs.palette == Palettes.WALLPAPER, Brush.sweepGradient(listOf(Color(0xFFF6B27A), Color(0xFFE0708A), Color(0xFF6D7BD8), Color(0xFF58C1B0), Color(0xFFF6B27A)))) { actions.onPalette(Palettes.WALLPAPER) }
                 Palettes.ALL.forEach { p -> Swatch(p.name, prefs.palette == p.id, SolidColor(p.light.accent.let { Color(it) })) { actions.onPalette(p.id) } }
             }
-            Spacer(Modifier.height(6.dp))
-            Txt(if (prefs.palette == Palettes.WALLPAPER) (if (android.os.Build.VERSION.SDK_INT >= 31) "Follows your wallpaper and system colours, on the home screen too." else "Wallpaper colours need Android 12. Ember is used instead.") else "A fixed palette, applied to the app and the widget.", Type.data(11.sp), color = c.soft)
-            Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) { Txt("Haptic ticks", Type.bodyMedium()); Txt("A small tick for every day you scrub past.", Type.data(11.sp), color = c.soft) }
+            if (prefs.palette == Palettes.WALLPAPER && android.os.Build.VERSION.SDK_INT < 31) {
+                Spacer(Modifier.height(6.dp)); Txt("Wallpaper colours need Android 12. Ember is used instead.", Type.data(11.sp), color = c.soft)
+            }
+            Row(Modifier.fillMaxWidth().padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Txt("Haptic ticks", Type.bodyMedium(), Modifier.weight(1f))
                 PunchToggle(prefs.haptics, "Haptic ticks", actions.onHaptics)
             }
-            // ---------------------------------------------------------------- widget
-            Group("HOME-SCREEN WIDGET")
-            Txt("Every hole is a commit. Tap a column to inspect that day, the big number to open Punctum, the clock to sync. Stretch it taller for a list of the day’s commits.", Type.body(14.sp), color = c.soft)
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(16.dp))
             PunchButton("ADD TO HOME SCREEN") { requestPin(ctx) }
             // ---------------------------------------------------------------- sync
             Group("SYNC")
@@ -103,8 +102,6 @@ fun SettingsScreen(prefs: Prefs, sync: SyncState, snapshot: Snapshot?, actions: 
                 }, Type.data(11.5.sp), Modifier.weight(1f), color = if (sync is SyncState.Failed) c.accent else c.soft)
                 PunchButton("SYNC NOW", filled = false, enabled = sync !is SyncState.Running) { actions.onSyncNow() }
             }
-            Spacer(Modifier.height(6.dp))
-            Txt("Android decides exactly when background syncs run; roughly the chosen interval while online.", Type.data(11.sp), color = c.soft)
             // ---------------------------------------------------------------- data
             Group("DATA")
             Caps("LEARNING REPOSITORY (DEEP-ML)", size = 9.sp); Spacer(Modifier.height(6.dp))

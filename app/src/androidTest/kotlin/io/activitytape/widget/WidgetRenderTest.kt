@@ -64,6 +64,7 @@ class WidgetRenderTest {
 
     /** Inflates [views] at wDp×hDp inside an AppWidgetHostView, draws it over a backdrop and returns the result. */
     fun shoot(name: String, wDp: Float, hDp: Float, night: Boolean, m: WidgetModel? = null): Pair<Bitmap, View> {
+        app.settings.theme = if (night) "dark" else "light"   // the app's choice, not the launcher's, decides
         val ctx = configured(night); val d = ctx.resources.displayMetrics.density
         val w = (wDp * d).roundToInt(); val h = (hDp * d).roundToInt(); val margin = (14 * d).roundToInt()
         var result: Bitmap? = null; var host: AppWidgetHostView? = null
@@ -102,8 +103,25 @@ class WidgetRenderTest {
     }
 
     @Test fun everyPaletteRenders() {
-        for (p in listOf("ember", "signal", "moss", "orchid")) { app.settings.palette = p; shoot("palette_${p}_light", 320f, 140f, false); shoot("palette_${p}_dark", 320f, 140f, true) }
+        for (p in Palettes.ALL.map { it.id }) { app.settings.palette = p; shoot("palette_${p}_light", 320f, 140f, false); shoot("palette_${p}_dark", 320f, 140f, true) }
         app.settings.palette = "wallpaper"
+    }
+
+    /** The reported bug: Light in the app left the widget dark whenever the phone itself was in dark mode. */
+    @Test fun appearanceChoiceDecidesTheWidgetNotTheLauncher() {
+        val cases = listOf(Triple("light", true, false), Triple("dark", false, true), Triple("system", true, true), Triple("system", false, false))
+        for (palette in listOf("ember", "signal", Palettes.WALLPAPER)) for ((mode, launcherIsDark, expectDark) in cases) {
+            app.settings.palette = palette; app.settings.theme = mode
+            val ctx = configured(launcherIsDark)
+            inst.runOnMainSync {
+                val root = roundTrip(PunctumWidget.build(ctx, 1, 320f, 300f, PunctumWidget.model(ctx, 1))).apply(ctx, FrameLayout(ctx))
+                val paper = root.findViewById<android.widget.ImageView>(R.id.layer_paper)
+                val pixel = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+                Canvas(pixel).drawPaint(Paint().apply { color = Color.WHITE; colorFilter = paper.colorFilter })
+                assertEquals("$palette, app=$mode, launcher=${if (launcherIsDark) "dark" else "light"}", expectDark, Color.luminance(pixel.getPixel(0, 0)) < 0.5f)
+            }
+        }
+        app.settings.palette = Palettes.WALLPAPER
     }
 
     @Test fun wallpaperReplacesFixedColoursOnReusedViews() {
@@ -172,6 +190,20 @@ class WidgetRenderTest {
         assertEquals(Activity(app.repository.current()!!, today).count(today.minusDays(3)), after.count)
         shoot("selected_day", 320f, 300f, false, after)
         app.settings.setWidgetDay(9, null, 0)
+    }
+
+    /** The reported empty space: a quiet day on a tall widget continues with the latest earlier commits instead of a blank. */
+    @Test fun aQuietDayOnATallWidgetListsTheLatestEarlierCommits() {
+        sandbox.exit(); sandbox.enter(today, TestData.snapshot(today, todayCount = 0))
+        val (_, host) = shoot("widget_tall_quiet", 320f, 300f, false)
+        inst.runOnMainSync {
+            val list = host.findViewById<ListView>(R.id.list)
+            assertTrue("the list is not empty on a quiet day", list.adapter.count > 0)
+            val first = list.adapter.getView(0, null, list)
+            val label = first.findViewById<android.widget.TextView>(R.id.row_time).text.toString()
+            assertTrue("rows say which day they are from, got \"$label\"", label == "YDAY" || label.matches(Regex("[A-Z]{3} \\d{1,2}|\\d{1,2} [A-Z]{3}")))
+            assertTrue("the spoken label names the day", first.findViewById<View>(R.id.row).contentDescription.contains(","))
+        }
     }
 
     @Test fun staleSelectionRevertsToToday() {

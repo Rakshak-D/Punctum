@@ -71,6 +71,17 @@ class Activity(val snapshot: Snapshot, val today: LocalDate) {
     fun day(d: LocalDate): Day = days[d.toEpochDay()] ?: empties.getOrPut(d.toEpochDay()) { Day(d, emptyList()) }
     fun count(d: LocalDate): Int = days[d.toEpochDay()]?.count ?: 0
 
+    /** The newest commits before [d], newest first: what a day with nothing of its own can show instead of a blank. */
+    fun latestBefore(d: LocalDate, limit: Int = 8): List<Commit> {
+        val out = ArrayList<Commit>()
+        var day = d.minusDays(1)
+        while (!day.isBefore(first) && out.size < limit) { out += day(day).commits.take(limit - out.size); day = day.minusDays(1) }
+        return out
+    }
+
+    /** True when [d] is verified and has no commits, so a list for it would otherwise be empty. */
+    fun isQuiet(d: LocalDate) = known(d) && count(d) == 0
+
     /** Counts for the [n] days ending at [end], oldest first. */
     fun counts(n: Int, end: LocalDate = today): IntArray = IntArray(n) { i -> count(end.minusDays((n - 1 - i).toLong())) }
     fun masks(n: Int, end: LocalDate = today): IntArray = IntArray(n) { i -> day(end.minusDays((n - 1 - i).toLong())).mask }
@@ -208,4 +219,15 @@ class LearningStats(val learning: Learning, val today: LocalDate) {
     val streak: Int get() { var a = if (solvedOn(today) > 0) today else today.minusDays(1); var n = 0; while (solvedOn(a) > 0) { n++; a = a.minusDays(1) }; return n }
     val firstSolved: LocalDate? = perDay.keys.minOrNull()
     val pace: Double get() { val f = firstSolved ?: return 0.0; return total.toDouble() / max(1L, ChronoUnit.DAYS.between(f, today) + 1) }
+}
+
+/** How a commit's day reads next to a clock time: "YDAY", "TUE 15", "15 DEC". Today has no label, since the time says it. */
+fun whenLabel(day: LocalDate, today: LocalDate): String {
+    val ago = ChronoUnit.DAYS.between(day, today)
+    return when {
+        ago <= 0L -> ""
+        ago == 1L -> "YDAY"
+        ago < 7L -> "${day.dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.ENGLISH).uppercase()} ${day.dayOfMonth}"
+        else -> "${day.dayOfMonth} ${day.month.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.ENGLISH).uppercase()}"
+    }
 }

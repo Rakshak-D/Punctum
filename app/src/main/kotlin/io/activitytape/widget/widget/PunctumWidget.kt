@@ -178,8 +178,6 @@ class PunctumWidget : AppWidgetProvider() {
             return all.ifEmpty { listOf(portrait) }.sortedBy { it.width * it.height }.let { if (it.size <= 3) it else listOf(it.first(), it[it.size / 2], it.last()) }
         }
 
-        private fun nightNow(c: Context) = c.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
-
         fun build(c: Context, id: Int, wDp: Float, hDp: Float, m: WidgetModel, scale: Float = 1f): RemoteViews {
             val density = c.resources.displayMetrics.density * scale
             val kind = Kind.of(wDp, hDp)
@@ -244,14 +242,15 @@ class PunctumWidget : AppWidgetProvider() {
             if (geo.list != null) {
                 rv.setViewVisibility(R.id.list_box, View.VISIBLE)
                 place(R.id.list_box, geo.list)
-                val commits = a?.day(m.selected)?.commits.orEmpty()
+                val shown = listFor(a, m.selected)
+                val commits = shown.commits
                 rv.setTextViewText(R.id.list_empty, if (a == null) "Waiting for the first sync." else if (!a.known(m.selected)) "Day not fully indexed." else if (m.isToday) "Nothing punched yet today." else "A quiet day.")
                 rv.setEmptyView(R.id.list, R.id.list_empty)
                 rv.setPendingIntentTemplate(R.id.list, PendingIntent.getActivity(c, id * 10 + 3,
                     Intent(c, OpenLinkActivity::class.java), PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0)))
                 if (Build.VERSION.SDK_INT >= 31) {
                     val b = RemoteViews.RemoteCollectionItems.Builder().setHasStableIds(true).setViewTypeCount(1)
-                    commits.take(MAX_ROWS).forEach { b.addItem(it.epochMs xor it.key.hashCode().toLong(), CommitRows.row(c, it)) }
+                    commits.take(MAX_ROWS).forEach { b.addItem(it.epochMs xor it.key.hashCode().toLong(), CommitRows.row(c, it, if (shown.earlier) whenLabel(it.day, a!!.today) else "")) }
                     if (commits.size > MAX_ROWS) b.addItem(Long.MIN_VALUE, CommitRows.more(c, commits.size - MAX_ROWS, m.selected))
                     rv.setRemoteAdapter(R.id.list, b.build())
                 } else {
@@ -265,40 +264,28 @@ class PunctumWidget : AppWidgetProvider() {
             return rv
         }
 
+        /** What the tall widget lists: the day's own commits, or when a verified day is empty, the latest ones before it. */
+        class Shown(val commits: List<Commit>, val earlier: Boolean)
+        fun listFor(a: Activity?, selected: LocalDate): Shown = when {
+            a == null -> Shown(emptyList(), false)
+            a.isQuiet(selected) -> Shown(a.latestBefore(selected), true)
+            else -> Shown(a.day(selected).commits, false)
+        }
+
         private fun hitId(i: Int): Int = HIT_IDS[i]
         private val HIT_IDS = intArrayOf(
             R.id.hit_0, R.id.hit_1, R.id.hit_2, R.id.hit_3, R.id.hit_4, R.id.hit_5, R.id.hit_6, R.id.hit_7, R.id.hit_8, R.id.hit_9,
             R.id.hit_10, R.id.hit_11, R.id.hit_12, R.id.hit_13, R.id.hit_14, R.id.hit_15, R.id.hit_16, R.id.hit_17, R.id.hit_18, R.id.hit_19,
             R.id.hit_20, R.id.hit_21, R.id.hit_22, R.id.hit_23, R.id.hit_24, R.id.hit_25, R.id.hit_26, R.id.hit_27, R.id.hit_28, R.id.hit_29)
 
-        /**
-         * Reapply all colours. A launcher can reuse the same views after a fixed-to-wallpaper change.
-         * Fixed palettes: override the tints with explicit light/dark values (the launcher picks per night mode on Android 12+).
-         */
+        /** Reapply all colours. A launcher can reuse the same views after a palette or appearance change. */
         fun applyPalette(c: Context, rv: RemoteViews) {
-            val pal = Palettes.fixed(c.app().settings.palette)
-            if (pal == null && Build.VERSION.SDK_INT >= 31) {
-                rv.setColor(R.id.layer_paper, "setColorFilter", R.color.pt_paper)
-                rv.setColor(R.id.layer_ink, "setColorFilter", R.color.pt_ink)
-                rv.setColor(R.id.layer_accent, "setColorFilter", R.color.pt_accent)
-                rv.setColor(R.id.list_empty, "setTextColor", R.color.pt_ink_soft)
-                rv.setColorStateList(R.id.sync_spin, "setIndeterminateTintList", R.color.pt_accent)
-                return
-            }
-            val p = pal ?: Palettes.EMBER
-            if (Build.VERSION.SDK_INT >= 31) {
-                rv.setColorInt(R.id.layer_paper, "setColorFilter", p.light.paper, p.dark.paper)
-                rv.setColorInt(R.id.layer_ink, "setColorFilter", p.light.ink, p.dark.ink)
-                rv.setColorInt(R.id.layer_accent, "setColorFilter", p.light.accent, p.dark.accent)
-                rv.setColorInt(R.id.list_empty, "setTextColor", p.light.ink, p.dark.ink)
-                rv.setColorStateList(R.id.sync_spin, "setIndeterminateTintList", ColorStateList.valueOf(p.light.accent), ColorStateList.valueOf(p.dark.accent))
-            } else {
-                val h = if (nightNow(c)) p.dark else p.light
-                rv.setInt(R.id.layer_paper, "setColorFilter", h.paper)
-                rv.setInt(R.id.layer_ink, "setColorFilter", h.ink)
-                rv.setInt(R.id.layer_accent, "setColorFilter", h.accent)
-                rv.setTextColor(R.id.list_empty, h.ink)
-            }
+            WidgetColours.filter(c, rv, R.id.layer_paper, Role.PAPER)
+            WidgetColours.filter(c, rv, R.id.layer_ink, Role.INK)
+            WidgetColours.filter(c, rv, R.id.layer_accent, Role.ACCENT)
+            // Shown on the paper when a tall widget has nothing to list, so it takes the ink's tone.
+            WidgetColours.text(c, rv, R.id.list_empty, Role.SOFT)
+            WidgetColours.spinner(c, rv, R.id.sync_spin)
         }
     }
 }

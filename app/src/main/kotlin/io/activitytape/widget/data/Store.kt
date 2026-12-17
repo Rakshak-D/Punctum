@@ -62,7 +62,7 @@ class Settings(private val p: SharedPreferences) {
     val hasLogin: Boolean get() = p.contains("login")
     /** "system" | "light" | "dark" */
     var theme: String get() = p.getString("theme", "system") ?: "system"; set(v) { p.edit { putString("theme", v) } }
-    /** "wallpaper" | "ember" | "signal" | "moss" | "orchid" */
+    /** "wallpaper" | "ember" | "signal" | "moss" | "orchid" | "tide" | "slate" */
     var palette: String get() = p.getString("palette", "wallpaper") ?: "wallpaper"; set(v) { p.edit { putString("palette", v) } }
     var haptics: Boolean get() = p.getBoolean("haptics", true); set(v) { p.edit { putBoolean("haptics", v) } }
     /** Name of a repository holding a Deep-ML `progress.json`. Empty (the default) means the Trail page is off. */

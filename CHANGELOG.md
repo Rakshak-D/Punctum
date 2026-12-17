@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.3.0
+
+**Fixed**
+- Choosing Light (or Dark) in the app now applies to the widget too. Before, the widget followed only the phone's own appearance, so Light in the app left a dark widget on a phone in dark mode. Only System leaves the choice to the launcher.
+
+**Changed**
+- Settings leads with the widget itself, drawn by the same renderer and tinted with what the home screen will show. Tap a column on it to read a day. Appearance is three paper cards, System / Light / Dark, instead of a paragraph and chips.
+- Two more colours: Tide (teal) and Slate (one grey ink, no accent).
+- A tall widget no longer leaves a blank list when the selected day has no commits. It continues with the latest earlier commits, each marked with its day (YDAY, TUE 15, 15 DEC) in place of the clock time.
+- Less explanatory text in Settings.
+
 ## 2.2.1
 
 No change to what the app does. The release is rebuilt from a cleaned repository history, and the instrumented test that starts the app no longer fails when a loaded emulator drops its first launch.

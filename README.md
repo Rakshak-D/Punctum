@@ -35,14 +35,14 @@ Then long-press the home screen, choose **Widgets**, and drag out **Punctum**. O
 
 ## What you get
 
-**Widget**: four layouts picked from the size the launcher gives it (strip, small, wide, tall). Tap a column to inspect that day. The tall layout adds a scrollable list of the day's commits. The sync control shows the last sync, and says so when a sync failed or the widget has no account. Light and dark follow the system. The paper has real transparent holes, so any wallpaper works.
+**Widget**: four layouts picked from the size the launcher gives it (strip, small, wide, tall). Tap a column to inspect that day. The tall layout adds a scrollable list of the day's commits. The sync control shows the last sync, and says so when a sync failed or the widget has no account. Light, dark or the system's choice, applied to the widget as well as the app. A quiet day on a tall widget continues with the latest earlier commits. The paper has real transparent holes, so any wallpaper works.
 
 **App**
 - **Tape**: the full tape with a scrubbable day selector. Tap the big number to read a day in eight three-hour intervals, and tap an interval to see just its commits.
 - **Rhythm**: when you commit, as a 7 × 24 punch card plus time-of-day and weekday histograms.
 - **Repos**: repositories ranked over 7, 30 or 90 days, each with a fingerprint of when you work on it. Any repository can be hidden from every figure.
 - **Trail**: progress through a public [Deep-ML](https://www.deep-ml.com) repository's `progress.json`. It appears only when you set such a repository in Settings and the file exists.
-- **Settings**: account, theme, palette, sync interval (including *manual*), pin the widget.
+- **Settings**: account, a live widget preview with light / dark cards and seven colours, sync interval (including *manual*), pin the widget.
 
 ## What the numbers mean
 

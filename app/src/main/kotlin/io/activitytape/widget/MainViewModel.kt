@@ -32,7 +32,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun syncNow() = SyncScheduler.syncNow(app, userAsked = true)
     fun setLogin(login: String) = repo.changeLogin(login)
-    fun setTheme(v: String) { app.settings.theme = v }
+    fun setTheme(v: String) { app.settings.theme = v; PunctumWidget.updateAll(app) }
     fun setPalette(v: String) { app.settings.palette = v; PunctumWidget.updateAll(app) }
     fun setHaptics(v: Boolean) { app.settings.haptics = v }
     fun setSyncHours(v: Int) { app.settings.syncHours = v; SyncScheduler.ensurePeriodic(app) }

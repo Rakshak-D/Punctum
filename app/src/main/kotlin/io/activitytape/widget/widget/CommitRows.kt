@@ -23,23 +23,9 @@ object CommitRows {
         for (id in intArrayOf(R.id.row_time, R.id.row_repo, R.id.row_msg)) {
             v.setTextViewTextSize(id, android.util.TypedValue.COMPLEX_UNIT_PX, scale * if (id == R.id.row_msg) 13 else 11)
         }
-        val p = Palettes.fixed(c.app().settings.palette)
-        if (Build.VERSION.SDK_INT < 31) {
-            val fallback = p ?: Palettes.EMBER
-            val mode = c.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK
-            val hues = if (mode == android.content.res.Configuration.UI_MODE_NIGHT_YES) fallback.dark else fallback.light
-            v.setTextColor(R.id.row_time, hues.ink)
-            v.setTextColor(R.id.row_repo, hues.accent)
-            v.setTextColor(R.id.row_msg, hues.ink)
-        } else if (p == null) {
-            v.setColor(R.id.row_time, "setTextColor", R.color.pt_ink_soft)
-            v.setColor(R.id.row_repo, "setTextColor", R.color.pt_accent)
-            v.setColor(R.id.row_msg, "setTextColor", R.color.pt_ink)
-        } else {
-            v.setColorInt(R.id.row_time, "setTextColor", p.light.ink, p.dark.ink)
-            v.setColorInt(R.id.row_repo, "setTextColor", p.light.accent, p.dark.accent)
-            v.setColorInt(R.id.row_msg, "setTextColor", p.light.ink, p.dark.ink)
-        }
+        WidgetColours.text(c, v, R.id.row_time, Role.SOFT)
+        WidgetColours.text(c, v, R.id.row_repo, Role.ACCENT)
+        WidgetColours.text(c, v, R.id.row_msg, Role.INK)
         return v
     }
 
@@ -55,13 +41,15 @@ object CommitRows {
         return v
     }
 
-    fun row(c: Context, commit: Commit): RemoteViews {
+    /** [dayLabel] replaces the clock time on rows that come from an earlier day (see [io.activitytape.widget.domain.whenLabel]). */
+    fun row(c: Context, commit: Commit, dayLabel: String = ""): RemoteViews {
         val v = template(c)
         v.setViewVisibility(R.id.row_repo, View.VISIBLE)
-        v.setTextViewText(R.id.row_time, HM.format(Instant.ofEpochMilli(commit.epochMs)))
+        val spoken = if (dayLabel.isEmpty()) HM.format(Instant.ofEpochMilli(commit.epochMs)) else "${Ist.day(commit.epochMs).format(java.time.format.DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.ENGLISH))}, ${HM.format(Instant.ofEpochMilli(commit.epochMs))}"
+        v.setTextViewText(R.id.row_time, dayLabel.ifEmpty { HM.format(Instant.ofEpochMilli(commit.epochMs)) })
         v.setTextViewText(R.id.row_repo, commit.shortRepo.uppercase(Locale.ENGLISH))
         v.setTextViewText(R.id.row_msg, commit.message.ifEmpty { "(no message)" })
-        v.setContentDescription(R.id.row, "${HM.format(Instant.ofEpochMilli(commit.epochMs))}, ${commit.shortRepo}: ${commit.message}. Opens on GitHub.")
+        v.setContentDescription(R.id.row, "$spoken, ${commit.shortRepo}: ${commit.message}. Opens on GitHub.")
         v.setOnClickFillInIntent(R.id.row, Intent().setData(commit.url.toUri()))
         return v
     }

@@ -71,7 +71,7 @@ fun PunctumRoot(vm: MainViewModel, requestedDay: LocalDate?, onDayConsumed: () -
         AnimatedVisibility(settingsOpen, enter = slideInVertically(if (LocalReduceMotion.current) tween(0) else tween(320, easing = FastOutSlowInEasing)) { it } + fadeIn(tween(if (reduce) 0 else 120)),
             exit = slideOutVertically(if (LocalReduceMotion.current) tween(0) else tween(240)) { it } + fadeOut(tween(if (reduce) 0 else 120))) {
             BackHandler { settingsOpen = false }
-            SettingsScreen(prefs, sync, snapshot, SettingsActions(
+            SettingsScreen(prefs, sync, snapshot, activity, SettingsActions(
                 onLogin = vm::setLogin, onTheme = vm::setTheme, onPalette = vm::setPalette, onHaptics = vm::setHaptics, onSyncHours = vm::setSyncHours,
                 onSyncNow = vm::syncNow, onLearningRepo = vm::setLearningRepo, onShowAll = vm::showAllRepos, onClearCache = vm::clearCache,
             ), { settingsOpen = false }, top + 12.dp, bottom)
