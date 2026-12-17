@@ -103,6 +103,9 @@ class AppFlowTest {
         for ((tab, marker) in listOf("RHYTHM" to "EVERY HOUR, EVERY WEEKDAY", "REPOS" to "REPOSITORIES ·", "TRAIL" to "TRAIL ·", "TAPE" to "COMMITS")) {
             device.findObject(By.pkg(pkg).descStartsWith("$tab tab")).click()
             assertTrue("$tab content missing", device.wait(Until.hasObject(By.pkg(pkg).textContains(marker)), PATIENCE))
+            // Pager neighbours can publish semantics before the first visible frame of a change.
+            assertNotNull("$tab never became selected", stable(By.pkg(pkg).desc("$tab tab, selected")))
+            assertNotNull("$tab content did not settle", stable(By.pkg(pkg).textContains(marker)))
             shot("app_tab_${tab.lowercase()}")
         }
     }
