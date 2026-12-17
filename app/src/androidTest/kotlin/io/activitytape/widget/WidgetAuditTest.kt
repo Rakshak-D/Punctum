@@ -60,6 +60,16 @@ class WidgetAuditTest {
         }
     }
 
+    @Test fun coldProcessDoesNotInheritBusyIndicator() {
+        val prefs = target.getSharedPreferences("upgrade-test", Context.MODE_PRIVATE)
+        val legacy = System.currentTimeMillis() + 180_000L
+        prefs.edit().putLong("syncing_until", legacy).apply()
+        val running = io.activitytape.widget.data.Settings(prefs)
+        running.syncingUntil = legacy
+        assertEquals(legacy, running.syncingUntil)
+        assertEquals(0L, io.activitytape.widget.data.Settings(prefs).syncingUntil)
+    }
+
     @Test fun offlineInvalidationWinsOverLateNetworkSuccess() {
         val entered = java.util.concurrent.CountDownLatch(1)
         val release = java.util.concurrent.CountDownLatch(1)

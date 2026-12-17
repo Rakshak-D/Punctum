@@ -61,8 +61,9 @@ class Settings(private val p: SharedPreferences) {
     var learningRepo: String get() = p.getString("learning_repo", "deep-ml") ?: "deep-ml"; set(v) { p.edit { putString("learning_repo", v.trim()) } }
     /** Hours between background syncs; 0 = manual only. */
     var syncHours: Int get() = p.getInt("sync_hours", 2); set(v) { p.edit { putInt("sync_hours", v) } }
-    /** Sync state shared with widgets (they may run in a cold process). */
-    var syncingUntil: Long get() = p.getLong("syncing_until", 0L); set(v) { p.edit { putLong("syncing_until", v) } }
+    // The widget and worker share this process. A previous process cannot still be syncing.
+    // Ignore the legacy syncing_until preference, including on in-place upgrades.
+    @Volatile var syncingUntil: Long = 0L
     var lastError: String get() = p.getString("last_error", "") ?: ""; set(v) { p.edit { putString("last_error", v) } }
     var lastErrorKind: String get() = p.getString("last_error_kind", "") ?: ""; set(v) { p.edit { putString("last_error_kind", v) } }
     /** Repositories (owner/name, lower-case) excluded from every statistic, in the app and on the widget. */
@@ -76,7 +77,7 @@ class Settings(private val p: SharedPreferences) {
     fun changes(): kotlinx.coroutines.flow.Flow<Prefs> = kotlinx.coroutines.flow.callbackFlow {
         val l = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
             // Sync bookkeeping keys change constantly and must not recompose the UI.
-            if (key != null && (key.startsWith("wday") || key == "syncing_until" || key.startsWith("last_error") || key == "bf_cov")) return@OnSharedPreferenceChangeListener
+            if (key != null && (key.startsWith("wday") || key.startsWith("last_error"))) return@OnSharedPreferenceChangeListener
             trySend(prefs())
         }
         p.registerOnSharedPreferenceChangeListener(l); trySend(prefs())

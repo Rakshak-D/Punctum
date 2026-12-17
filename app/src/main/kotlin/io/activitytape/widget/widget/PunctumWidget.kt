@@ -86,7 +86,7 @@ class PunctumWidget : AppWidgetProvider() {
         fun selectedDay(c: Context, id: Int, today: LocalDate, nowMs: Long = System.currentTimeMillis()): LocalDate {
             val settings = c.app().settings
             val sel = settings.widgetDay(id) ?: return today
-            if (nowMs - settings.widgetDaySetAt(id) > SELECTION_TTL_MS || sel.isAfter(today)) { settings.setWidgetDay(id, null, nowMs); return today }
+            if (nowMs - settings.widgetDaySetAt(id) !in 0 until SELECTION_TTL_MS || sel.isAfter(today)) { settings.setWidgetDay(id, null, nowMs); return today }
             return sel
         }
 
@@ -106,7 +106,14 @@ class PunctumWidget : AppWidgetProvider() {
          * delivered when the phone is next awake, which is when someone can see the widget.
          */
         private fun scheduleNewDay(c: Context) {
-            c.getSystemService(AlarmManager::class.java).setWindow(AlarmManager.RTC, Ist.startOf(Ist.today().plusDays(1)), 10 * 60_000L, newDayIntent(c))
+            val now = System.currentTimeMillis()
+            val settings = c.app().settings
+            var next = Ist.startOf(Ist.today(now).plusDays(1))
+            for (id in ids(c)) {
+                val expiry = settings.widgetDaySetAt(id) + SELECTION_TTL_MS
+                if (expiry > now) next = minOf(next, expiry)
+            }
+            c.getSystemService(AlarmManager::class.java).setWindow(AlarmManager.RTC, next, 10 * 60_000L, newDayIntent(c))
         }
 
         /** Synchronized: a sync thread and a tap can render at once, and the later update must be built from the later state. */

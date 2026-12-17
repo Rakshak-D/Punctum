@@ -6,6 +6,10 @@ Login and settings feed WorkManager, GitHub, SyncEngine and the v2 file. Reposit
 
 High priority findings from reading include unguarded worker publication, delete-before-rename fallback, cross-course fallback, incomplete pages treated as complete, and unknown days rendered as zero. Medium priority findings include a shared streak cap, starvation of repository refresh, unscoped previews, a stale captured hero gesture, and variable-height list rows.
 
+## Launcher follow-up
+
+On the first candidate, the Android 14 upgrade retained both file hashes and widget ID 2, but the launcher still said SYNCING after the old worker died. Store.kt now ignores the legacy deadline across process boundaries. WidgetAuditTest recreates Settings with a future persisted deadline. PunctumWidget.kt also chooses the next redraw from the earliest selection expiry and IST midnight. Delivery is inexact and can wait for the device to wake.
+
 ## File and interaction ledger
 
 Paths below use the Kotlin package root io/activitytape/widget. Each row names the evidence, its consequence, the implemented response and the check. Historical screenshots and CI figures in README are evidence for 2.0.1 only.
@@ -29,5 +33,5 @@ Paths below use the Kotlin package root io/activitytape/widget. Each row names t
 | res/layout/widget_punctum.xml, tools/gen-widget-layout.py, WidgetLayoutGuardTest.kt | Compatibility. 30 weighted targets and host whitelist. | Preserved. Static inflation guard plus actual host test. |
 | res/drawable*, mipmap-anydpi, font, assets/licenses, values*/colors, strings, themes | Identity. Adaptive icon, picker fixture, bundled OFL faces and dynamic resources. | Preserved except light Ember contrast. Static preview inspected separately. |
 | app/build.gradle, app/proguard-rules.pro, root Gradle files, .gitignore, .gitattributes | Release. Existing signed update line. | Increment version only. Preserve namespace, SDK range, R8 and signing. |
-| .github/workflows/build.yml, tools/ci-emulator.sh, check-instrumented.py, test-summary.py | High. Aggregate counts alone allow a duplicate to replace a missing test. | Require exact class and method set, unique count, clean XML and no skipped cases. Old 21-test XML rejected against 23 methods. Signing workflow untouched. |
+| .github/workflows/build.yml, tools/ci-emulator.sh, check-instrumented.py, test-summary.py | High. Aggregate counts alone allow a duplicate to replace a missing test. | Require exact class and method set, unique count, clean XML and no skipped cases. Old 21-test XML rejected against 23 methods on the first candidate. The upgrade regression brings the total to 24. Signing workflow untouched. |
 | tools/env.ps1, shots.ps1, verify-counts.py, docs/screenshots/* | Evidence. Independent script keyed by SHA alone, old gallery includes obsolete error state. | Align identity, keep historical images separate. Local runs use project toolchain and isolated output under shots/register. |
