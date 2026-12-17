@@ -10,6 +10,16 @@ class RegisterTest {
     private val today = Fx.today
     private val now = Fx.at(today, 22)
 
+    @Test fun spokenCountsDistinguishMissingAndLowerBounds() {
+        assertEquals("Commit count unknown", spokenCount("—"))
+        assertEquals("0 commits", spokenCount("0"))
+        assertEquals("1 commit", spokenCount("1"))
+        assertEquals("At least 1 commit", spokenCount("1+"))
+        assertEquals("At least 62 commits", spokenCount("62+"))
+        assertEquals("1 day", dayCount(1))
+        assertEquals("14 days", dayCount(14))
+    }
+
     @Test fun cachedLinksRequireExpectedHttpsAuthority() {
         assertTrue(safeLink("https://github.com/o/r/commit/abc"))
         assertTrue(safeLink("https://www.deep-ml.com/problems/1", learning = true))

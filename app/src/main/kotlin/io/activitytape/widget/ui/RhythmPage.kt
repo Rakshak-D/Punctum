@@ -41,7 +41,7 @@ fun RhythmPage(activity: Activity?, bottomInset: Dp) {
         item {
             TextBlock(Modifier.clip(SheetTop), top = 22.dp, bottom = 8.dp) {
                 if (!activity.known(activity.today)) Caps("INCOMPLETE HISTORY", color = c.accent)
-                Caps("RHYTHM · LAST ${r.days} DAYS · IST")
+                Caps("RHYTHM · LAST ${dayCount(r.days).uppercase()} · IST")
                 Spacer(Modifier.height(10.dp))
                 Txt(lead?.title ?: "When you work", Type.headline(32.sp))
                 if (lead != null) { Spacer(Modifier.height(8.dp)); Txt(lead.body, Type.body(), color = c.soft) }
@@ -90,13 +90,13 @@ private fun PunchCard(r: Rhythm) {
     val rowDp = 26.dp
     Column {
         TextBlock(bottom = 8.dp) {
-            val readout = if (cell < 0) "Touch to read · peak ${r.peakGrid}" else "${DAYS[cell / 24]} ${"%02d".format(cell % 24)}:00 · ${r.grid[cell]} ${if (r.grid[cell] == 1) "commit" else "commits"}"
+            val readout = if (cell < 0) "Touch to read · peak ${r.peakGrid}" else "${DAYS[cell / 24]} ${"%02d".format(cell % 24)}:00 · ${spokenCount(r.grid[cell].toString())}"
             Caps(readout, color = if (cell < 0) c.soft else c.accent, size = 9.5.sp)
         }
         Box(
             Modifier.fillMaxWidth().height(rowDp * 7 + 26.dp)
-                .semantics { contentDescription = "Punch card by weekday and hour. Peak ${r.peakGrid} commits."
-                    if (cell >= 0) stateDescription = "${DAYS[cell / 24]} ${cell % 24}:00, ${r.grid[cell]} commits"
+                .semantics { contentDescription = "Punch card by weekday and hour. Peak ${spokenCount(r.peakGrid.toString())}."
+                    if (cell >= 0) stateDescription = "${DAYS[cell / 24]} ${cell % 24}:00, ${spokenCount(r.grid[cell].toString())}"
                     customActions = listOf(
                         CustomAccessibilityAction("Next hour") { shift(1) },
                         CustomAccessibilityAction("Previous hour") { shift(-1) },

@@ -8,6 +8,8 @@ High priority findings from reading include unguarded worker publication, delete
 
 ## Launcher follow-up
 
+Accessibility. A live 13-commit day exposed “1 commits” in two reader intervals and a dash in the tape description for missing dates. Activity.kt now shares one count description across the app and widget. RegisterTest checks unknown, zero, singular and lower bounds. TapeArt, Trail, Rhythm, Repos and Settings also distinguish singular measures.
+
 On Android 14 the 2.0.1 to 2.1.0 update kept the snapshot and preferences byte-identical and the same Pixel Launcher binding. The foreground date advanced across a simulated IST midnight offline. A guest reboot restored the widget. Keyboard navigation selected Rhythm and TalkBack focus moved among controls. Speech was not recorded.
 
 Medium severity. Two instances exposed a stale Moss filter when switching to wallpaper. The new instance followed wallpaper and the reused one kept green paper. PunctumWidget and CommitRows now set explicit colour resources on every dynamic update. WidgetRenderTest reapplies both layouts to existing views. The signed build showed matching wallpaper colours and independent dates after resizing instance 4 from 368 to 176 dp wide. AppFlowTest waits for the selected theme before recording Settings.

@@ -42,7 +42,7 @@ fun ReposPage(activity: Activity?, hiddenCount: Int, onToggle: (String) -> Unit,
         item {
             Column(Modifier.fillMaxWidth().clip(SheetTop).background(c.paper).padding(horizontal = 24.dp).padding(top = 22.dp, bottom = 14.dp)) {
                 if (!activity.known(activity.today)) Caps("INCOMPLETE HISTORY", color = c.accent)
-                Caps("REPOSITORIES · LAST ${minOf(window, activity.coverageDays)} DAYS")
+                Caps("REPOSITORIES · LAST ${dayCount(minOf(window, activity.coverageDays)).uppercase()}")
                 Spacer(Modifier.height(10.dp))
                 Txt(if (repos.isEmpty()) "Nothing in this window." else "${repos.size} ${if (repos.size == 1) "repository" else "repositories"} touched.", Type.headline(30.sp))
                 Spacer(Modifier.height(16.dp))
@@ -51,7 +51,7 @@ fun ReposPage(activity: Activity?, hiddenCount: Int, onToggle: (String) -> Unit,
         }
         items(repos, key = { it.repo }) { r ->
             val expanded = open == r.repo
-            Column(Modifier.fillMaxWidth().pressable(role = androidx.compose.ui.semantics.Role.Button, label = "${r.short}, ${r.count} commits. ${if (expanded) "Collapse" else "Expand"}") { open = if (expanded) null else r.repo }) {
+            Column(Modifier.fillMaxWidth().pressable(role = androidx.compose.ui.semantics.Role.Button, label = "${r.short}, ${spokenCount(r.count.toString())}. ${if (expanded) "Collapse" else "Expand"}") { open = if (expanded) null else r.repo }) {
                 TextBlock(top = 14.dp, bottom = 10.dp) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {

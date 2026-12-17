@@ -175,7 +175,8 @@ class TapeArt(context: Context, private val density: Float, fontScale: Float) {
             number = ci.text(numText, x - b.left, bottom, p)
             return RectF(x - dp(4f), bottom - b.height() - dp(6f), x + b.width() + dp(10f), bottom + dp(6f))
         }
-        val unitLabel = if (noData) "NO DATA YET" else if (!a.known(m.selected)) "INCOMPLETE" else if (m.isToday) "COMMITS TODAY" else "COMMITS"
+        val commitUnit = if (numText == "1") "COMMIT" else "COMMITS"
+        val unitLabel = if (noData) "NO DATA YET" else if (!a.known(m.selected)) "INCOMPLETE" else if (m.isToday) "$commitUnit TODAY" else commitUnit
         /** The long date ("TUE 15 DEC") when it fits in [maxW], otherwise just "15 DEC". */
         fun fittedDate(paint: Paint, maxW: Float): String {
             val full = dateline(m.selected)
@@ -237,7 +238,7 @@ class TapeArt(context: Context, private val density: Float, fontScale: Float) {
                     // The label moves beside the number, if there is room for it at all.
                     val numBottom = tape.top - dp(8f)
                     numeral(pad, base + dp(6f), numBottom, W * 0.56f)
-                    val word = if (noData) "NO DATA" else "COMMITS"
+                    val word = if (noData) "NO DATA" else if (!a.known(m.selected)) "INCOMPLETE" else commitUnit
                     val lp = caps(8f); val x = number.right + dp(8f)
                     if (x + lp.measureText(word) <= W - pad) ci.text(word, x, numBottom, lp)
                 } else {

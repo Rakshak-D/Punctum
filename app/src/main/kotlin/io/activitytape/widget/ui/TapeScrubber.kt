@@ -66,7 +66,7 @@ fun TapeScrubber(
     LaunchedEffect(arrival) { if (arrival > 0 && !reduce) { pulse.snapTo(0f); pulse.animateTo(1f, tween(1400, easing = FastOutSlowInEasing)) } }
 
     val latest = activity.latest
-    val desc = "Commit tape, last $cols days. Selected ${selected.format(LONG)}: ${activity.countLabel(selected)} commits. Swipe sideways to change day."
+    val desc = "Commit tape, last $cols days. Selected ${selected.format(LONG)}: ${spokenCount(activity.countLabel(selected))}. Swipe sideways to change day."
 
 
     androidx.compose.foundation.layout.Box(

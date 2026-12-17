@@ -66,7 +66,7 @@ fun TrailPage(learning: Learning?, today: java.time.LocalDate, repoSetting: Stri
                     Column(Modifier.padding(bottom = 20.dp)) {
                         Caps("SOLVED", color = c.ink.copy(alpha = 0.8f))
                         Spacer(Modifier.height(4.dp))
-                        Txt("${stats.activeDays} active days · %.1f a day".format(Locale.ENGLISH, stats.pace), Type.data(11.5.sp), color = c.soft)
+                        Txt("${stats.activeDays} active ${if (stats.activeDays == 1) "day" else "days"} · %.1f a day".format(Locale.ENGLISH, stats.pace), Type.data(11.5.sp), color = c.soft)
                     }
                 }
             }

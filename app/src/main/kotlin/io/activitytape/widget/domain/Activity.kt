@@ -6,6 +6,16 @@ import java.time.temporal.ChronoUnit
 import kotlin.math.max
 import kotlin.math.roundToInt
 
+/** Read the printed count without making a screen reader interpret a dash or trailing plus. */
+fun spokenCount(label: String): String {
+    if (label == "—") return "Commit count unknown"
+    val n = label.removeSuffix("+")
+    val count = if (n == "1") "1 commit" else "$n commits"
+    return if (label.endsWith("+")) "At least $count" else count
+}
+
+fun dayCount(n: Int) = if (n == 1) "1 day" else "$n days"
+
 /** Commits grouped by IST day, plus the track bitmask that drives the punched tape. */
 class Day(val date: LocalDate, val commits: List<Commit>) {
     val count: Int get() = commits.size
@@ -145,7 +155,7 @@ class Activity(val snapshot: Snapshot, val today: LocalDate) {
 
         val w = week
         if (w.previous != null) {
-            val body = "${w.thisWeek} commits in the last 7 days against ${w.previous} the week before."
+            val body = "${spokenCount(w.thisWeek.toString())} in the last 7 days against ${w.previous} the week before."
             out += when {
                 w.percent == null -> Insight("week", "A fresh week", body)
                 w.percent > 0 -> Insight("week", "Up ${w.percent}% on last week", body)
@@ -157,7 +167,7 @@ class Activity(val snapshot: Snapshot, val today: LocalDate) {
         if (r.total >= 10) {
             val (block, n) = r.peakBlock()
             out += Insight("rhythm", "You commit most between ${hh(block * 3)}–${hh(block * 3 + 3)}",
-                "${(n * 100.0 / r.total).roundToInt()}% of ${r.total} commits in the last ${r.days} days, IST.")
+                "${(n * 100.0 / r.total).roundToInt()}% of ${r.total} commits in the last ${dayCount(r.days)}, IST.")
             val weekend = r.weekday[5] + r.weekday[6]
             val wkDays = countWeekdays(r.days, weekend = false); val weDays = countWeekdays(r.days, weekend = true)
             if (wkDays > 0 && weDays > 0 && r.total > 0) {
@@ -170,7 +180,7 @@ class Activity(val snapshot: Snapshot, val today: LocalDate) {
             }
         }
         busiestDay()?.let { out += Insight("peak", "Peak day: ${it.date.dayOfWeek.name.take(3).cap()} ${it.date.dayOfMonth} ${it.date.month.name.take(3).cap()}",
-            "${it.count} commits, across ${it.commits.map { c -> c.repo }.toSet().size} repositor${if (it.commits.map { c -> c.repo }.toSet().size == 1) "y" else "ies"}.") }
+            "${spokenCount(it.count.toString())} across ${it.commits.map { c -> c.repo }.toSet().size} repositor${if (it.commits.map { c -> c.repo }.toSet().size == 1) "y" else "ies"}.") }
         val week7 = repos(7)
         if (covers(7) && week7.isNotEmpty() && week7.sumOf { it.count } >= 5) {
             val top = week7.first()

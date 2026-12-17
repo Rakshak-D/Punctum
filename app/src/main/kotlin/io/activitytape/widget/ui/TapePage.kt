@@ -172,7 +172,7 @@ private fun Hero(activity: Activity, settled: LocalDate, dayProvider: () -> Loca
                 }
             })
             Box(Modifier.heightIn(min = 48.dp).pressable(label = "Tape range: $window days. Tap to change.", onClick = onCycleWindow).padding(start = 12.dp), contentAlignment = Alignment.CenterEnd) {
-                Caps("${minOf(window, activity.coverageDays)} DAYS ↔", color = c.accent)
+                Caps("${dayCount(minOf(window, activity.coverageDays)).uppercase()} ↔", color = c.accent)
             }
         }
         Box(
@@ -194,7 +194,7 @@ private fun Hero(activity: Activity, settled: LocalDate, dayProvider: () -> Loca
                 .pressable(onClick = onOpen)
                 .semantics {
                     val d = settled
-                    contentDescription = "${d.format(DATELINE)}: ${activity.countLabel(d)} commits. " +
+                    contentDescription = "${d.format(DATELINE)}: ${spokenCount(activity.countLabel(d))}. " +
                         if (unfolded) "Close day reader" else "Open day reader"
                 }
                 .drawWithCache {
@@ -256,7 +256,7 @@ private fun DayReader(day: Day, track: Int, complete: Boolean, onPick: (Int) -> 
             val value = if (complete) "$count" else if (count == 0) "—" else "$count+"
             Box(Modifier.weight(1f).heightIn(min = 48.dp)
                 .semantics { selected = i == track }
-                .pressable(label = "${interval(i)} IST, $value commits") { onPick(i) },
+                .pressable(label = "${interval(i)} IST, ${spokenCount(value)}") { onPick(i) },
                 contentAlignment = Alignment.Center) {
                 PaperLayer(Modifier.matchParentSize(), build = {
                     val center = Offset(size.width * 0.19f, size.height / 2)
@@ -284,7 +284,7 @@ private fun Ledger(a: Activity) {
         maxItemsInEachRow = if (large) 2 else 4,
         verticalArrangement = Arrangement.spacedBy(12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         LedgerCell("7 DAYS", if (a.covers(7)) w.thisWeek.toString() else "—", w.percent?.let { (if (it >= 0) "+" else "−") + abs(it) + "%" } ?: if (w.previous == null) "building" else "new", Modifier.weight(1f))
-        LedgerCell(if (a.covers(30)) "30 DAYS" else "${a.coverageDays} DAYS", a.sum(minOf(30, a.coverageDays)).toString(), "${a.activeDays(minOf(30, a.coverageDays))} active", Modifier.weight(1f))
+        LedgerCell(if (a.covers(30)) "30 DAYS" else dayCount(a.coverageDays).uppercase(), a.sum(minOf(30, a.coverageDays)).toString(), "${a.activeDays(minOf(30, a.coverageDays))} active", Modifier.weight(1f))
         LedgerCell("STREAK", "${s.current}${if (s.capped && s.current > 0) "+" else ""}", if (s.aliveToday) "alive today" else if (s.current > 0) "ends at midnight" else "best ${s.longest}${if (s.longestCapped) "+" else ""}", Modifier.weight(1f))
         LedgerCell("PRS 30D", if (pr == null || pr.merged30 < 0) "—" else pr.merged30.toString(), if (pr == null || pr.open < 0) "merged" else "${pr.open} open", Modifier.weight(1f))
     }

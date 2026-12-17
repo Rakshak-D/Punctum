@@ -261,12 +261,6 @@ class PunctumWidget : AppWidgetProvider() {
             return rv
         }
 
-        private fun spokenCount(n: String) = when (n) {
-            "—" -> "Commit count unknown"
-            "1" -> "1 commit"
-            else -> if (n.endsWith("+")) "At least ${n.dropLast(1)} commits" else "$n commits"
-        }
-
         private fun hitId(i: Int): Int = HIT_IDS[i]
         private val HIT_IDS = intArrayOf(
             R.id.hit_0, R.id.hit_1, R.id.hit_2, R.id.hit_3, R.id.hit_4, R.id.hit_5, R.id.hit_6, R.id.hit_7, R.id.hit_8, R.id.hit_9,

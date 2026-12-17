@@ -30,6 +30,7 @@ import io.activitytape.widget.SyncState
 import io.activitytape.widget.data.Prefs
 import io.activitytape.widget.data.Settings
 import io.activitytape.widget.domain.Snapshot
+import io.activitytape.widget.domain.spokenCount
 import io.activitytape.widget.widget.Palettes
 import io.activitytape.widget.widget.PunctumWidget
 import java.time.Instant
@@ -98,7 +99,7 @@ fun SettingsScreen(prefs: Prefs, sync: SyncState, snapshot: Snapshot?, actions: 
                     sync is SyncState.Running -> "Syncing now…"
                     sync is SyncState.Failed -> "Last attempt failed: ${sync.message}"
                     snapshot == null -> "Not synced yet."
-                    else -> "Last synced ${HM.format(Instant.ofEpochMilli(snapshot.fetchedMs))} IST · ${snapshot.commits.size} commits indexed"
+                    else -> "Last synced ${HM.format(Instant.ofEpochMilli(snapshot.fetchedMs))} IST · ${spokenCount(snapshot.commits.size.toString())} indexed"
                 }, Type.data(11.5.sp), Modifier.weight(1f), color = if (sync is SyncState.Failed) c.accent else c.soft)
                 PunchButton("SYNC NOW", filled = false, enabled = sync !is SyncState.Running) { actions.onSyncNow() }
             }
