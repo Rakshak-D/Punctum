@@ -8,15 +8,16 @@ A home-screen widget and companion app that draw a GitHub account's public commi
 Each day is a column of eight tracks, three hours each. Each commit is a hole punched through the paper, so your wallpaper shows through the widget. It needs no sign-in and no token, and it sends nothing anywhere except GitHub's public API.
 
 <p>
-  <img src="docs/screenshots/widget-tall-dark.png" width="46%" alt="Tall widget, dark">
-  <img src="docs/screenshots/widget-wide-light.png" width="46%" alt="Wide widget, light">
+  <img src="docs/screenshots/launcher.png" width="30%" alt="The widget on a Pixel Launcher home screen">
+  <img src="docs/screenshots/widget-tall-dark.png" width="30%" alt="Tall widget, dark">
+  <img src="docs/screenshots/widget-wide-light.png" width="30%" alt="Wide widget, light">
 </p>
 
 | Tape | Rhythm | Repos | Trail |
 |---|---|---|---|
 | <img src="docs/screenshots/app-tape.png" width="190"> | <img src="docs/screenshots/app-rhythm.png" width="190"> | <img src="docs/screenshots/app-repos.png" width="190"> | <img src="docs/screenshots/app-trail.png" width="190"> |
 
-The pictures above use a made-up account. The app screenshots come from a debug build on an Android 14 emulator, the widget images from the instrumented render tests.
+The pictures use a made-up account. The launcher and app screenshots come from an Android 14 emulator, the other widget images from the instrumented render tests.
 
 ## Install
 
