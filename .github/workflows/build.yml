@@ -28,7 +28,7 @@ jobs:
         with:
           cache-provider: basic # the MIT-licensed cache, not the commercially licensed default
       - name: Install the compile SDK
-        run: sdkmanager "platforms;android-37.2" "build-tools;36.0.0"
+        run: JAVA_HOME="$JAVA_HOME_21_X64" "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.2" "build-tools;36.0.0"
       - name: Unit tests, lint and release build
         run: ./gradlew --no-daemon --console=plain :app:testDebugUnitTest :app:lintDebug :app:lintRelease :app:assembleRelease
       - name: Summarise unit tests
@@ -105,7 +105,7 @@ jobs:
           sudo udevadm trigger --name-match=kvm
       # Compile before the emulator boots: beside a running emulator the runner is short of memory and CPU.
       - name: Install the compile SDK
-        run: sdkmanager "platforms;android-37.2" "build-tools;36.0.0"
+        run: JAVA_HOME="$JAVA_HOME_21_X64" "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.2" "build-tools;36.0.0"
       - name: Build the app and test APKs
         run: ./gradlew --no-daemon --console=plain :app:assembleDebug :app:assembleDebugAndroidTest
       - name: Run the instrumented tests
@@ -165,7 +165,7 @@ jobs:
           name: Punctum-unsigned-APK
           path: in
       - name: Install the signing tools
-        run: sdkmanager "build-tools;36.0.0"
+        run: JAVA_HOME="$JAVA_HOME_21_X64" "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;36.0.0"
       - name: Sign with the release key
         env:
           PUNCTUM_KEYSTORE_B64: ${{ secrets.PUNCTUM_KEYSTORE_B64 }}
