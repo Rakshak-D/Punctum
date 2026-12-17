@@ -117,6 +117,8 @@ class WidgetRenderTest {
             assertEquals("every visible tape column is a control", visible, clickable); assertTrue("30 columns on a wide widget", visible == 30)
             val list = host.findViewById<ListView>(R.id.list)
             assertEquals("history lists the selected day's commits", a.count(today), list.adapter.count)
+            assertTrue("at least one whole row", list.childCount > 0)
+            assertEquals("whole rows at rest", list.height, list.getChildAt(list.childCount - 1).bottom)
             val row = list.adapter.getView(0, null, list)
             assertTrue((row.findViewById<android.widget.TextView>(R.id.row_msg)).text.isNotEmpty())
             assertTrue("hero describes the count for accessibility", host.findViewById<View>(R.id.hero_hit).contentDescription.contains("${a.count(today)} commit"))

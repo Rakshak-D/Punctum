@@ -4,6 +4,11 @@ import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.Lifecycle
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -23,7 +28,17 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        requested = dayFrom(intent)
+        if (savedInstanceState == null) requested = dayFrom(intent)
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                while (true) {
+                    val next = Ist.startOf(Ist.today().plusDays(1))
+                    delay((next - System.currentTimeMillis()).coerceAtLeast(100))
+                    vm.refreshToday()
+                    if (app().settings.syncHours > 0) SyncScheduler.syncNow(this@MainActivity)
+                }
+            }
+        }
         setContent {
             val prefs by vm.prefs.collectAsState()
             val dark = when (prefs.theme) { "dark" -> true; "light" -> false; else -> isSystemInDarkTheme() }
@@ -46,7 +61,7 @@ class MainActivity : ComponentActivity() {
         app.repository.reload()
         val s = app.repository.current()
         // Fresh enough? Otherwise refresh quietly; the tape keeps showing the cached data meanwhile.
-        if (s == null || System.currentTimeMillis() - s.fetchedMs > 20 * 60_000L || !s.coverageStart.isBefore(Ist.today())) SyncScheduler.syncNow(this)
+        if (s == null || (app.settings.syncHours > 0 && (System.currentTimeMillis() - s.fetchedMs > 20 * 60_000L || Ist.day(s.fetchedMs) != Ist.today()))) SyncScheduler.syncNow(this)
         io.activitytape.widget.widget.PunctumWidget.updateAll(this)
     }
 

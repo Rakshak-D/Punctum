@@ -54,51 +54,86 @@ class Repository(private val app: PunctumApp) {
 
     fun current(): Snapshot? = app.store.read(app.settings.login)
 
-    fun reload() { _snapshot.value = app.store.read(app.settings.login) }
+    @Synchronized fun reload() { _snapshot.value = app.store.read(app.settings.login) }
+
+    // Serialize workers without holding the publication lock across network I/O.
+    private val workers = Any()
+    @Volatile private var generation = 0L
 
     fun changeLogin(login: String) {
-        if (login.equals(app.settings.login, true)) return
-        app.settings.login = login
-        app.store.clear(); _snapshot.value = null
-        app.settings.lastError = ""; _state.value = SyncState.Idle
-        PunctumWidget.updateAll(app)
-        SyncScheduler.syncNow(app, userAsked = true)
+        if (login.equals(app.settings.login, true) || !Settings.validLogin(login)) return
+        reset(login = login)
     }
 
-    /** A refresh was asked for with no network: report it instead of showing a sync that cannot start. */
-    fun markOffline() {
-        val message = "No connection to GitHub"
-        app.settings.syncingUntil = 0L; app.settings.lastError = message; app.settings.lastErrorKind = SyncException.Kind.OFFLINE.name
-        _state.value = SyncState.Failed(message, SyncException.Kind.OFFLINE)
+    @Synchronized fun reset(login: String? = null, learningRepo: String? = null) {
+        generation++
+        if (learningRepo == null) {
+            app.store.clear()
+            _snapshot.value = null
+            if (login != null) app.settings.login = login
+        } else {
+            app.settings.learningRepo = learningRepo
+        }
+        app.settings.syncingUntil = 0L
+        finish(null)
+        SyncScheduler.syncNow(app, userAsked = true, replace = true)
+    }
+
+    private fun finish(failure: SyncState.Failed?) {
+        app.settings.lastError = failure?.message.orEmpty()
+        app.settings.lastErrorKind = failure?.kind?.name.orEmpty()
+        _state.value = failure ?: SyncState.Idle
+    }
+
+    @Synchronized fun markOffline() {
+        generation++
+        app.settings.syncingUntil = 0L
+        finish(SyncState.Failed("No connection to GitHub", SyncException.Kind.OFFLINE))
         PunctumWidget.updateAll(app)
     }
 
-    fun markQueued() { app.settings.syncingUntil = System.currentTimeMillis() + 3 * 60_000L; _state.value = SyncState.Running; PunctumWidget.updateAll(app) }
-
-    /** Blocking; called from WorkManager or a worker coroutine. Never throws. Returns true on success. */
-    fun syncBlocking(cancelled: () -> Boolean = { false }): Boolean {
+    // WorkManager can wait indefinitely for a constraint. Only the worker declares Running.
+    fun syncBlocking(cancelled: () -> Boolean = { false }): Boolean = synchronized(workers) {
+        val ticket = generation
+        fun obsolete() = ticket != generation || cancelled()
         val login = app.settings.login
-        app.settings.syncingUntil = System.currentTimeMillis() + 3 * 60_000L
-        _state.value = SyncState.Running
+        val learning = app.settings.learningRepo
+        synchronized(this) {
+            if (obsolete()) return false
+            app.settings.syncingUntil = System.currentTimeMillis() + 3 * 60_000L
+            _state.value = SyncState.Running
+        }
         PunctumWidget.updateAll(app)
-        return try {
+        var failure: SyncState.Failed? = null
+        try {
             val prior = app.store.read(login)
-            val next = SyncEngine.sync(prior, login, System.currentTimeMillis(), GitHub(app.httpFactory?.invoke(cancelled) ?: UrlConnectionHttp(cancelled)), app.settings.learningRepo)
-            if (app.settings.login.equals(login, true)) {
-                app.store.write(next); _snapshot.value = next
-                if (prior != null && next.commits.size > prior.commits.size && next.commits.firstOrNull()?.epochMs ?: 0 > prior.commits.firstOrNull()?.epochMs ?: 0) _arrivals.value += 1
+            val http = app.httpFactory?.invoke(::obsolete) ?: UrlConnectionHttp(::obsolete)
+            val next = SyncEngine.sync(prior, login, System.currentTimeMillis(), GitHub(http), learning)
+            synchronized(this) {
+                if (obsolete()) return false
+                app.store.write(next)
+                _snapshot.value = next
+                if (prior != null && next.commits.size > prior.commits.size &&
+                    (next.commits.firstOrNull()?.epochMs ?: 0) > (prior.commits.firstOrNull()?.epochMs ?: 0)) {
+                    _arrivals.value++
+                }
             }
-            app.settings.lastError = ""; app.settings.lastErrorKind = ""; _state.value = SyncState.Idle
             true
         } catch (e: SyncException) {
-            app.settings.lastError = e.message ?: "Sync failed"; app.settings.lastErrorKind = e.kind.name
-            _state.value = SyncState.Failed(app.settings.lastError, e.kind); false
-        } catch (e: java.io.InterruptedIOException) {
-            _state.value = SyncState.Idle; false
-        } catch (e: Exception) {
-            app.settings.lastError = "Unexpected response from GitHub"; _state.value = SyncState.Failed(app.settings.lastError, SyncException.Kind.SERVER); false
+            failure = SyncState.Failed(e.message ?: "Sync failed", e.kind)
+            false
+        } catch (_: java.io.InterruptedIOException) {
+            false
+        } catch (_: Exception) {
+            failure = SyncState.Failed("Could not read or save activity", SyncException.Kind.SERVER)
+            false
         } finally {
-            app.settings.syncingUntil = 0L
+            synchronized(this) {
+                if (ticket == generation) {
+                    app.settings.syncingUntil = 0L
+                    finish(if (cancelled()) null else failure)
+                }
+            }
             PunctumWidget.updateAll(app)
         }
     }

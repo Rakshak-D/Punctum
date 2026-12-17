@@ -41,11 +41,12 @@ fun ReposPage(activity: Activity?, hiddenCount: Int, onToggle: (String) -> Unit,
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = bottomInset + 28.dp)) {
         item {
             Column(Modifier.fillMaxWidth().clip(SheetTop).background(c.paper).padding(horizontal = 24.dp).padding(top = 22.dp, bottom = 14.dp)) {
+                if (!activity.known(activity.today)) Caps("INCOMPLETE HISTORY", color = c.accent)
                 Caps("REPOSITORIES · LAST ${minOf(window, activity.coverageDays)} DAYS")
                 Spacer(Modifier.height(10.dp))
                 Txt(if (repos.isEmpty()) "Nothing in this window." else "${repos.size} ${if (repos.size == 1) "repository" else "repositories"} touched.", Type.headline(30.sp))
                 Spacer(Modifier.height(16.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { for (w in listOf(7, 30, 90)) Choice("${w}D", window == w) { window = w } }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { for (w in listOf(7, 30, 90)) Choice("${w}D", window == w) { window = w } }
             }
         }
         items(repos, key = { it.repo }) { r ->
@@ -62,17 +63,19 @@ fun ReposPage(activity: Activity?, hiddenCount: Int, onToggle: (String) -> Unit,
                     }
                 }
                 Fingerprint(r)
-                AnimatedVisibility(expanded, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+                val reduce = LocalReduceMotion.current
+                AnimatedVisibility(expanded, enter = if (reduce) EnterTransition.None else expandVertically() + fadeIn(),
+                    exit = if (reduce) ExitTransition.None else shrinkVertically() + fadeOut()) {
                     TextBlock(top = 12.dp) {
-                        activity.snapshot.commits.filter { it.repo == r.repo }.take(4).forEach { cm ->
+                        r.preview.forEach { cm ->
                             Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                                Txt(AGO.format(Instant.ofEpochMilli(cm.epochMs)), Type.data(11.sp), Modifier.width(52.dp), color = c.soft)
+                                Txt(AGO.format(Instant.ofEpochMilli(cm.epochMs)), Type.data(11.sp), Modifier.widthIn(min = 52.dp).padding(end = 8.dp), color = c.soft)
                                 Txt(cm.message.ifEmpty { "(no message)" }, Type.body(13.5.sp), Modifier.weight(1f), maxLines = 2)
                             }
                         }
                         Spacer(Modifier.height(10.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            PunchButton("GITHUB", filled = false) { uri.openUri("https://github.com/${r.repo}") }
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            PunchButton("GITHUB", filled = false) { uri.openExternal("https://github.com/${r.repo}") }
                             PunchButton("HIDE FROM STATS", filled = false) { open = null; onToggle(r.repo) }
                         }
                     }

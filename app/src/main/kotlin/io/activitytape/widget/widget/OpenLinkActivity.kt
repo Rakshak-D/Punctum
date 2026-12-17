@@ -14,7 +14,7 @@ class OpenLinkActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val uri: Uri? = intent?.data
-        if (uri != null && uri.scheme == "https" && uri.host.equals("github.com", true)) {
+        if (uri != null && io.activitytape.widget.domain.safeLink(uri.toString())) {
             try { startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: ActivityNotFoundException) { }
         }
         finish()

@@ -30,7 +30,7 @@ while True:
     d = get(f"https://api.github.com/search/commits?q=author:{login}+author-date:{lo}..{hi}&per_page=100&page={page}&sort=author-date&order=desc")
     for it in d["items"]:
         when = datetime.fromisoformat(it["commit"]["author"]["date"].replace("Z", "+00:00")).astimezone(IST)
-        seen[it["sha"]] = when
+        seen[(it["repository"]["full_name"].lower(), it["sha"])] = when
     if len(d["items"]) < 100 or page >= 10: break
     page += 1; time.sleep(7)
 

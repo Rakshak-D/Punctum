@@ -74,6 +74,18 @@ class AppFlowTest {
         shot("app_tape_light")
     }
 
+    @Test fun dayReaderFiltersAndReleasesTheCommitList() {
+        stable(By.pkg(pkg).descContains("Open day reader"))!!.click()
+        val interval = By.pkg(pkg).descStartsWith("21–24 IST,")
+        stable(interval)!!.click()
+        val count = TestData.snapshot(today).commits.count { it.day == today && it.hour >= 21 }
+        assertTrue(count in 1..13)
+        assertNotNull(stable(By.pkg(pkg).textStartsWith("$count COMMIT")))
+        shot("app_reader")
+        stable(interval)!!.click()
+        assertNotNull(stable(By.pkg(pkg).textStartsWith("14 COMMITS")))
+    }
+
     @Test fun scrubbingMovesTheSelectedDayAndTheCommitList() {
         val tape = device.findObject(By.pkg(pkg).descStartsWith("Commit tape"))
         val before = tape.contentDescription
@@ -138,8 +150,9 @@ class AppFlowTest {
         val total get() = ms.size
         val p50 get() = pct(0.5)
         val p90 get() = pct(0.9)
+        val p95 get() = pct(0.95)
         val janky get() = if (ms.isEmpty()) 0 else 100 * ms.count { it > 16.7 } / ms.size
-        override fun toString() = "frames=$total janky=$janky% p50=${"%.1f".format(p50)}ms p90=${"%.1f".format(p90)}ms"
+        override fun toString() = "frames=$total janky=$janky% p50=${"%.1f".format(p50)}ms p90=${"%.1f".format(p90)}ms p95=${"%.1f".format(p95)}ms"
     }
 
     /** Collects per-frame durations from the window's own FrameMetrics while [block] drives the UI. */
@@ -186,6 +199,7 @@ class AppFlowTest {
         File(ctx.getExternalFilesDir(null), "shots").apply { mkdirs() }.resolve("scrub_perf.txt").writeText(line)
         println("SCRUB_PERF $line")
         assertTrue("no frames captured during the drag ($line; screenOn=${device.isScreenOn})", scrub.total >= 15)
+        assertTrue("no scroll frames ($line)", scroll.total > 0)
         assertTrue("scrubbing is much more expensive than scrolling: $line", scrub.p50 <= scroll.p50 * 2 + 8)
     }
 }

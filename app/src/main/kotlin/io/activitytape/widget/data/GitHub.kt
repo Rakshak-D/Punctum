@@ -67,7 +67,7 @@ object GitHubParse {
                 list += Commit(item.getString("sha"), item.getJSONObject("repository").getString("full_name"), msg, item.getString("html_url"), at)
             } catch (_: JSONException) { } catch (_: DateTimeParseException) { }
         }
-        return CommitPage(o.optInt("total_count", 0), o.optBoolean("incomplete_results"), list, items.length())
+        return CommitPage(o.getInt("total_count"), o.optBoolean("incomplete_results", true), list, items.length())
     }
 
     fun repos(body: String): List<RepoMeta> {
@@ -90,6 +90,7 @@ object GitHubParse {
     fun learning(repo: String, body: String): Learning {
         val o = JSONObject(body)
         val items = o.getJSONObject("items"); val out = ArrayList<LearningItem>()
+        require(items.length() <= 20_000)
         val keys = items.keys()
         while (keys.hasNext()) {
             val v = items.optJSONObject(keys.next()) ?: continue
@@ -98,6 +99,7 @@ object GitHubParse {
             out += LearningItem(v.optString("kind", "problem"), v.optString("title", "Untitled"), v.optString("difficulty", "unrated"),
                 v.optString("category", "Uncategorised"), if (url.startsWith("https://")) url else "", at)
         }
+        require(items.length() == 0 || out.isNotEmpty())
         val gen = runCatching { OffsetDateTime.parse(o.getString("generated_at")).toInstant().toEpochMilli() }.getOrDefault(0L)
         return Learning(repo, gen, out.sortedByDescending { it.solvedMs })
     }
@@ -113,13 +115,17 @@ class GitHub(private val http: Http, private val sleep: (Long) -> Unit = { Threa
     private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
 
     private fun fetch(path: String, search: Boolean, maxWaitMs: Long): HttpResult {
-        if (search) searchCount++
+        if (search && searchCount >= SyncEngine.BUDGET)
+            throw SyncException("Search budget exhausted", SyncException.Kind.RATE_LIMITED)
         if (search && searchRemaining <= 0) {
             val wait = searchResetMs - nowMs() + 500
             if (wait > maxWaitMs) throw SyncException("GitHub search limit reached; resumes shortly", SyncException.Kind.RATE_LIMITED)
             if (wait > 0) sleep(wait)
         }
-        val r = try { http.get(path) } catch (e: InterruptedIOException) { throw e } catch (e: IOException) { throw SyncException("No connection to GitHub", SyncException.Kind.OFFLINE) }
+        if (search) searchCount++
+        val r = try { http.get(path) } catch (_: java.net.SocketTimeoutException) {
+            throw SyncException("GitHub timed out", SyncException.Kind.OFFLINE)
+        } catch (e: InterruptedIOException) { throw e } catch (e: IOException) { throw SyncException("No connection to GitHub", SyncException.Kind.OFFLINE) }
         if (search) {
             r.headers["x-ratelimit-remaining"]?.toIntOrNull()?.let { searchRemaining = it }
             r.headers["x-ratelimit-reset"]?.toLongOrNull()?.let { searchResetMs = it * 1000 }
@@ -147,34 +153,36 @@ class GitHub(private val http: Http, private val sleep: (Long) -> Unit = { Threa
      */
     fun commitsBetween(login: String, from: LocalDate, to: LocalDate, maxPages: Int, maxWaitMs: Long = 20_000): Window {
         val q = enc("author:$login author-date:${from.minusDays(1)}..${to.plusDays(1)}")
-        val acc = LinkedHashMap<String, Commit>(); var total = 0; var seen = 0; var complete = false; var truncated = false
+        val acc = LinkedHashMap<String, Commit>(); var total = 0; var seen = 0; var complete = false; var uncertain = false
+        val keys = HashSet<String>()
         for (page in 1..maxPages) {
             val r = fetch("https://api.github.com/search/commits?q=$q&sort=author-date&order=desc&per_page=100&page=$page", true, maxWaitMs)
             val p = try { GitHubParse.commitPage(r.body) } catch (e: JSONException) { throw SyncException("Unexpected GitHub response", SyncException.Kind.SERVER) }
             if (page == 1) total = p.total
+            if (p.incomplete || total != p.total || p.commits.size != p.rawCount) uncertain = true
+            p.commits.forEach { if (!keys.add(it.key)) uncertain = true }
             seen += p.rawCount
             for (c in p.commits) if (c.day in from..to) acc.putIfAbsent(c.key, c)
-            if (p.rawCount < 100 || seen >= minOf(total, 1000)) { complete = !p.incomplete && (total <= 1000); break }
-            if (page == maxPages) truncated = true
+            if (p.rawCount < 100 || seen >= minOf(total, 1000)) { complete = !uncertain && seen == total && total <= 1000; break }
         }
         val list = acc.values.sortedByDescending { it.epochMs }
-        return Window(list, complete && !truncated, list.lastOrNull()?.day)
+        return Window(list, complete, list.lastOrNull()?.day)
     }
 
     fun pulls(login: String, today: LocalDate): Pulls? = try {
         fun count(q: String) = try { GitHubParse.totalCount(fetch("https://api.github.com/search/issues?q=${enc(q)}&per_page=1", true, 0).body) } catch (e: SyncException) { if (e.kind == SyncException.Kind.RATE_LIMITED) throw e else -1 }
         Pulls(count("author:$login is:pr is:open"), count("author:$login is:pr is:merged merged:>=${today.minusDays(29)}"))
-    } catch (_: SyncException) { null }
+    } catch (_: SyncException) { null } catch (_: JSONException) { null }
 
-    fun repos(login: String): List<RepoMeta> = try {
+    fun repos(login: String): List<RepoMeta>? = try {
         GitHubParse.repos(fetch("https://api.github.com/users/$login/repos?per_page=100&sort=pushed", false, 0).body)
-    } catch (_: Exception) { emptyList() }
+    } catch (e: InterruptedIOException) { throw e } catch (_: Exception) { null }
 
     fun learning(login: String, repo: String): Learning? {
         val name = repo.trim()
         if (name.isEmpty() || !name.matches(Regex("[A-Za-z0-9_.-]{1,100}"))) return null
         return try {
             GitHubParse.learning("$login/$name", fetch("https://raw.githubusercontent.com/$login/$name/HEAD/progress.json", false, 0).body)
-        } catch (_: Exception) { null }
+        } catch (e: InterruptedIOException) { throw e } catch (_: Exception) { null }
     }
 }

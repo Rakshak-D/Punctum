@@ -15,7 +15,7 @@ class Day(val date: LocalDate, val commits: List<Commit>) {
     val perTrack: IntArray = IntArray(TRACKS).also { a -> commits.forEach { a[trackOf(it.hour)]++ } }
 }
 
-data class Streak(val current: Int, val aliveToday: Boolean, val longest: Int, val longestEnd: LocalDate?, val capped: Boolean)
+data class Streak(val current: Int, val aliveToday: Boolean, val longest: Int, val longestEnd: LocalDate?, val capped: Boolean, val longestCapped: Boolean)
 
 /** Rolling seven days versus the seven before. [previous] is null while history does not reach back far enough. */
 data class WeekCompare(val thisWeek: Int, val previous: Int?, val percent: Int?)
@@ -41,7 +41,7 @@ data class Rhythm(
 
 data class RepoStat(
     val repo: String, val count: Int, val activeDays: Int, val lastMs: Long,
-    val perTrack: IntArray, val language: String, val share: Double,
+    val perTrack: IntArray, val language: String, val share: Double, val preview: List<Commit>,
 ) { val short: String get() = repo.substringAfter('/') }
 
 data class Insight(val id: String, val title: String, val body: String)
@@ -69,7 +69,14 @@ class Activity(val snapshot: Snapshot, val today: LocalDate) {
     val total: Int get() = days.values.sumOf { it.count }
 
     /** True when the window of [n] days ending at [end] lies inside indexed history. */
-    fun covers(n: Int, end: LocalDate = today): Boolean = !end.minusDays((n - 1).toLong()).isBefore(first)
+    private val fetchedDay = Ist.day(snapshot.fetchedMs)
+    fun known(d: LocalDate) = !snapshot.partial && d >= first && d <= fetchedDay
+    fun countLabel(d: LocalDate) = when {
+        known(d) -> count(d).toString()
+        count(d) > 0 -> "${count(d)}+"
+        else -> "—"
+    }
+    fun covers(n: Int, end: LocalDate = today): Boolean = known(end) && !end.minusDays((n - 1).toLong()).isBefore(first)
 
     val streak: Streak by lazy {
         var run = 0; var longest = 0; var longestEnd: LocalDate? = null; var d = first
@@ -86,8 +93,8 @@ class Activity(val snapshot: Snapshot, val today: LocalDate) {
         var anchor = if (alive) today else today.minusDays(1)
         var cur = 0
         while (!anchor.isBefore(first) && count(anchor) > 0) { cur++; anchor = anchor.minusDays(1) }
-        val capped = (cur > 0 && anchor.isBefore(first)) || longestTouchesStart
-        Streak(cur, alive, longest, longestEnd, capped)
+        val capped = cur > 0 && anchor.isBefore(first)
+        Streak(cur, alive, longest, longestEnd, capped, longestTouchesStart)
     }
 
     val week: WeekCompare by lazy {
@@ -110,14 +117,13 @@ class Activity(val snapshot: Snapshot, val today: LocalDate) {
     }
 
     fun repos(window: Int = 30, end: LocalDate = today): List<RepoStat> {
-        val start = end.minusDays((window - 1).toLong())
         val by = HashMap<String, MutableList<Commit>>()
-        for (i in 0 until window) day(start.plusDays(i.toLong())).commits.forEach { by.getOrPut(it.repo) { ArrayList() }.add(it) }
+        for (i in 0 until window) day(end.minusDays(i.toLong())).commits.forEach { by.getOrPut(it.repo) { ArrayList() }.add(it) }
         val all = by.values.sumOf { it.size }.coerceAtLeast(1)
         val lang = snapshot.repos.associate { it.fullName.lowercase() to it.language }
         return by.map { (repo, cs) ->
             val t = IntArray(TRACKS); cs.forEach { t[trackOf(it.hour)]++ }
-            RepoStat(repo, cs.size, cs.map { it.day }.toSet().size, cs.maxOf { it.epochMs }, t, lang[repo.lowercase()].orEmpty(), cs.size.toDouble() / all)
+            RepoStat(repo, cs.size, cs.map { it.day }.toSet().size, cs.maxOf { it.epochMs }, t, lang[repo.lowercase()].orEmpty(), cs.size.toDouble() / all, cs.take(4))
         }.sortedWith(compareByDescending<RepoStat> { it.count }.thenBy { it.repo })
     }
 
@@ -130,12 +136,12 @@ class Activity(val snapshot: Snapshot, val today: LocalDate) {
     /** Plain-language observations, derived purely from the indexed commits. No network, no model. */
     fun insights(): List<Insight> {
         val out = ArrayList<Insight>()
-        if (total == 0) return out
+        if (total == 0 || !known(today)) return out
         val s = streak
         if (s.current > 0) out += Insight("streak", "${s.current}-day streak" + if (s.capped) "+" else "",
             (if (s.aliveToday) "Active today. " else "Alive until midnight IST — today has no commit yet. ") +
-                "Longest in indexed history: ${s.longest} day${if (s.longest == 1) "" else "s"}" + (if (s.capped) " or more." else "."))
-        else out += Insight("streak", "No active streak", "Longest in indexed history: ${s.longest} day${if (s.longest == 1) "" else "s"}.")
+                "Longest in indexed history: ${s.longest} day${if (s.longest == 1) "" else "s"}" + (if (s.longestCapped) " or more." else "."))
+        else out += Insight("streak", "No active streak", "Longest in indexed history: ${s.longest} day${if (s.longest == 1) "" else "s"}${if (s.longestCapped) " or more" else ""}.")
 
         val w = week
         if (w.previous != null) {
@@ -166,7 +172,7 @@ class Activity(val snapshot: Snapshot, val today: LocalDate) {
         busiestDay()?.let { out += Insight("peak", "Peak day: ${it.date.dayOfWeek.name.take(3).cap()} ${it.date.dayOfMonth} ${it.date.month.name.take(3).cap()}",
             "${it.count} commits, across ${it.commits.map { c -> c.repo }.toSet().size} repositor${if (it.commits.map { c -> c.repo }.toSet().size == 1) "y" else "ies"}.") }
         val week7 = repos(7)
-        if (week7.isNotEmpty() && week7.sumOf { it.count } >= 5) {
+        if (covers(7) && week7.isNotEmpty() && week7.sumOf { it.count } >= 5) {
             val top = week7.first()
             out += Insight("focus", "${(top.share * 100).roundToInt()}% of the week went into ${top.short}", "${top.count} of ${week7.sumOf { it.count }} commits in the last 7 days.")
         }

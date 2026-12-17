@@ -18,6 +18,10 @@ The package id is unchanged: `io.activitytape.widget`.
 
 The launcher and app captures above come from the signed release build on an Android 14 emulator with the real GitHub account `Rakshak-D`. The widget gallery images (`docs/screenshots/widget-*.png`) are rendered by the instrumented tests from a fixed fixture, not from live data.
 
+## 2.1 review branch
+
+See [the audit and limits](docs/REGISTER.md). The qualification below belongs to 2.0.1. Tap the large number in Tape to read a day in eight three-hour intervals (IST). Tap one interval to isolate its commits, then tap again to release. A dash means coverage is missing. A count with a plus on an incomplete day is the number indexed so far.
+
 ## What it does
 
 **Widget (the primary product)**
@@ -26,7 +30,7 @@ The launcher and app captures above come from the signed release build on an And
 - Tap a day column to select that day. The big numeral, the date, the range line and the commit list all follow. Tap the same column again, or wait 20 minutes, to return to today. Selection is per widget.
 - Tall layout: a scrollable list of that day's commits. Tapping a row opens that commit on github.com (only `https://github.com` links are accepted). On Android 12+ the list holds the 30 newest commits of the day and says how many more there are; the big number opens the app on all of them.
 - The sync control shows the last sync time, *SYNCING* while it runs, and *RETRY* if the last attempt failed or you asked for one with no network. A widget with no data says so rather than showing zeros. It redraws after midnight IST, so *today* moves on without waiting for a sync.
-- Light and dark follow the system. The paper is drawn with real transparent holes, so it follows any wallpaper. Four accent palettes (`wallpaper`, `ember`, `moss`, `orchid`, `signal`) in settings; `wallpaper` takes its colours from the system on Android 12+.
+- Light and dark follow the system. The paper is drawn with real transparent holes, so it follows any wallpaper. Four fixed accents plus wallpaper (`wallpaper`, `ember`, `moss`, `orchid`, `signal`) in settings; `wallpaper` takes its colours from the system on Android 12+.
 - Font scaling is honoured up to 1.3x; larger values are clamped so the numerals never clip.
 
 | Tall | Wide | Small | Strip | Compact wide |
@@ -67,7 +71,7 @@ Nothing is invented. Every figure is derived from commits fetched from GitHub; t
 - **No server of mine, no paid API, no analytics.** The only network hosts are `api.github.com` and `raw.githubusercontent.com`.
 - **Request budget.** Commit search allows 10 unauthenticated requests per minute, so a sync spends at most 8. The first sync fetches 30 days; older days are back-filled in 14-day chunks, up to 180 days, in the background. History is kept for 400 days.
 - **Background work** is a single WorkManager periodic job (2 hours by default, configurable) plus one-shot jobs for *sync now* and the back-fill. It requires a network connection, backs off on failure, and a fresh start only re-fetches when the data is older than 20 minutes.
-- **Storage** is one atomically written `snapshot.json` plus a small preferences file. Backup and device-transfer are switched off (`allowBackup=false`, empty data-extraction rules), so nothing leaves the device through Android backup.
+- **Storage** is an atomically replaced `snapshot.json`, a previous valid copy for recovery, and a small preferences file. Backup and device-transfer are switched off (`allowBackup=false`, empty data-extraction rules), so nothing leaves the device through Android backup.
 - Opening a commit link goes through a validating activity that accepts only `https://github.com/...`.
 
 ## Honest limits
@@ -96,7 +100,7 @@ For 2.0.1, on the signed APK built from commit `bc674f3` (run 49838319908). Ever
 | Widget on the launcher, same emulator | Short, wide, 2 x 2 and full height; five rounds of resizing (no errors, app memory 75-86 MB with no upward trend); day selection; opening the app on the selected day; refresh with no network; dark mode; holes showing the wallpaper; launcher restart; device reboot; the day changing at midnight IST |
 | Data accuracy (last run on 2.0.0, 2026-12-15; the sync code has not changed) | `tools/verify-counts.py` recomputed today, 7 and 30 day, previous week, active days and streak from the GitHub API and matched the app on every figure |
 
-The 21 instrumented tests:
+The 21 instrumented tests in 2.0.1:
 
 - **Widget rendering (9):** the gallery at full and cramped sizes in light and dark; every palette; inflation with real controls and the correct state; day selection and its expiry; no-data, error and syncing states; a zero-commit day and very large counts; all launcher size shapes; the portrait/landscape pairing that once stretched the widget.
 - **Widget audit (6):** the bitmap limit on a really bound widget; a 1,000-commit day; the midnight redraw; refresh with no network; one render per orientation before Android 12; and a sweep of 13 widths by 20 heights, two font scales and five states checking that the count is legible and nothing overlaps.

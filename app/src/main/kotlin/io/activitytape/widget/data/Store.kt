@@ -9,6 +9,9 @@ import org.json.JSONObject
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.channels.awaitClose
 import java.io.File
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption.ATOMIC_MOVE
+import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 import java.time.LocalDate
 
 object SnapshotJson {
@@ -16,6 +19,7 @@ object SnapshotJson {
         val cs = JSONArray(); s.commits.forEach { cs.put(JSONObject().put("s", it.sha).put("r", it.repo).put("m", it.message).put("u", it.url).put("t", it.epochMs)) }
         val rs = JSONArray(); s.repos.forEach { rs.put(JSONObject().put("n", it.fullName).put("l", it.language).put("d", it.description).put("p", it.pushedMs).put("s", it.stars)) }
         val o = JSONObject().put("v", 2).put("login", s.login).put("fetched", s.fetchedMs).put("coverage", s.coverageStart.toString())
+            .put("reposFetched", s.reposFetchedMs).put("learningStale", s.learningStale)
             .put("partial", s.partial).put("commits", cs).put("repos", rs)
         s.pulls?.let { o.put("pulls", JSONObject().put("open", it.open).put("merged30", it.merged30)) }
         s.learning?.let { l ->
@@ -36,8 +40,9 @@ object SnapshotJson {
             for (i in 0 until a.length()) a.getJSONObject(i).let { items += LearningItem(it.getString("k"), it.getString("t"), it.getString("d"), it.getString("c"), it.getString("u"), it.getLong("at")) }
             Learning(l.getString("repo"), l.getLong("generated"), items)
         }
-        return Snapshot(o.getString("login"), o.getLong("fetched"), commits, LocalDate.parse(o.getString("coverage")),
-            o.optJSONObject("pulls")?.let { Pulls(it.getInt("open"), it.getInt("merged30")) }, repos, learning, o.optBoolean("partial"))
+        return Snapshot(o.getString("login"), o.getLong("fetched"), commits.distinctBy { it.key }.sortedByDescending { it.epochMs }, LocalDate.parse(o.getString("coverage")),
+            o.optJSONObject("pulls")?.let { Pulls(it.getInt("open"), it.getInt("merged30")) }, repos, learning, o.optBoolean("partial"),
+            o.optLong("reposFetched"), o.optBoolean("learningStale"))
     }
 }
 
@@ -60,7 +65,6 @@ class Settings(private val p: SharedPreferences) {
     var syncingUntil: Long get() = p.getLong("syncing_until", 0L); set(v) { p.edit { putLong("syncing_until", v) } }
     var lastError: String get() = p.getString("last_error", "") ?: ""; set(v) { p.edit { putString("last_error", v) } }
     var lastErrorKind: String get() = p.getString("last_error_kind", "") ?: ""; set(v) { p.edit { putString("last_error_kind", v) } }
-    var lastBackfillCoverage: String get() = p.getString("bf_cov", "") ?: ""; set(v) { p.edit { putString("bf_cov", v) } }
     /** Repositories (owner/name, lower-case) excluded from every statistic, in the app and on the widget. */
     var hiddenRepos: Set<String>
         get() = p.getStringSet("hidden_repos", emptySet()) ?: emptySet()
@@ -91,13 +95,18 @@ class Settings(private val p: SharedPreferences) {
 /** Atomic file persistence of the single current snapshot, with an in-memory copy. */
 class SnapshotStore(private val dir: File) {
     private val file = File(dir, "snapshot.json")
+    private val backup = File(dir, "snapshot.json.bak")
+    private fun decode(f: File) = if (f.isFile) runCatching { SnapshotJson.decode(f.readText()) }.getOrNull() else null
+    private var validPrimary = false
     @Volatile private var cached: Snapshot? = null
     @Volatile private var cachedStamp = -1L
 
     @Synchronized fun read(login: String): Snapshot? {
         val stamp = if (file.exists()) file.lastModified() * 31 + file.length() else -2L
         if (stamp != cachedStamp) {
-            cached = if (stamp < 0) null else try { SnapshotJson.decode(file.readText()) } catch (e: Exception) { null }
+            val primary = decode(file)
+            validPrimary = primary != null
+            cached = primary ?: decode(backup)
             cachedStamp = stamp
         }
         return cached?.takeIf { it.login.equals(login, true) }
@@ -106,10 +115,27 @@ class SnapshotStore(private val dir: File) {
     @Synchronized fun write(s: Snapshot) {
         dir.mkdirs()
         val tmp = File(dir, "snapshot.json.tmp")
-        tmp.writeText(SnapshotJson.encode(s))
-        if (!tmp.renameTo(file)) { file.delete(); tmp.renameTo(file) }
+        tmp.outputStream().use {
+            it.write(SnapshotJson.encode(s).toByteArray())
+            it.fd.sync()
+        }
+        read(s.login)
+        if (validPrimary && cached?.login.equals(s.login, true)) {
+            val copy = File(dir, "snapshot.json.bak.tmp")
+            file.copyTo(copy, overwrite = true)
+            Files.move(copy.toPath(), backup.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
+        }
+        Files.move(tmp.toPath(), file.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
+        validPrimary = true
         cached = s; cachedStamp = file.lastModified() * 31 + file.length()
     }
 
-    @Synchronized fun clear() { file.delete(); cached = null; cachedStamp = -2L }
+    @Synchronized fun clear() {
+        listOf(file, backup, File(dir, "snapshot.json.tmp"), File(dir, "snapshot.json.bak.tmp")).forEach {
+            Files.deleteIfExists(it.toPath())
+        }
+        cached = null
+        validPrimary = false
+        cachedStamp = -2L
+    }
 }

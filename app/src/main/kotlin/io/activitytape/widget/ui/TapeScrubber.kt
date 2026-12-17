@@ -5,7 +5,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
 import androidx.compose.foundation.gestures.horizontalDrag
-import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.*
@@ -66,11 +66,11 @@ fun TapeScrubber(
     LaunchedEffect(arrival) { if (arrival > 0 && !reduce) { pulse.snapTo(0f); pulse.animateTo(1f, tween(1400, easing = FastOutSlowInEasing)) } }
 
     val latest = activity.latest
-    val desc = "Commit tape, last $cols days. Selected ${selected.format(LONG)}: ${activity.count(selected)} commits. Swipe sideways to change day."
+    val desc = "Commit tape, last $cols days. Selected ${selected.format(LONG)}: ${activity.countLabel(selected)} commits. Swipe sideways to change day."
 
 
     androidx.compose.foundation.layout.Box(
-        modifier.fillMaxWidth().height(height)
+        modifier.fillMaxWidth().height(height + if (androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.3f) 10.dp else 0.dp)
             .semantics {
                 contentDescription = desc
                 customActions = listOf(
@@ -90,18 +90,19 @@ fun TapeScrubber(
                         horizontalDrag(slop.id) { move(it.position.x); it.consume() }
                         scrubbing = false; onSettle(start.plusDays(liveIndex.toLong()))
                     } else {
-                        val up = waitForUpOrCancellation()    // null when a vertical scroll took the gesture
+                        val up = currentEvent.changes.firstOrNull { it.id == down.id && it.changedToUp() }
                         if (up != null) { move(up.position.x); onSettle(start.plusDays(dayAt(up.position.x).toLong())) }
                     }
                 }
             }
             .drawWithCache {
-                val side = 20.dp.toPx(); val top = 14.dp.toPx(); val axis = 26.dp.toPx()
+                val side = 20.dp.toPx(); val top = 14.dp.toPx(); val axis = max(26.dp.toPx(), 9.sp.toPx() * 1.5f + 8.dp.toPx())
                 val tapeW = size.width - 2 * side; val tapeH = size.height - top - axis
                 val colW = tapeW / cols; val rowH = tapeH / TRACKS; val unit = min(colW, rowH)
                 fun cx(i: Int) = side + colW * (i + 0.5f)
                 fun cy(t: Int) = top + rowH * (t + 0.5f)
                 val labelStyle = Type.caps().copy(color = c.soft, fontSize = 9.sp)
+                val ticks = mutableListOf<Pair<Float, androidx.compose.ui.text.TextLayoutResult>>()
                 val bitmap = paperWithHoles(c.paper) {
                     for (i in 0 until cols) {
                         val d = activity.day(start.plusDays(i.toLong()))
@@ -119,7 +120,7 @@ fun TapeScrubber(
                         if (d.dayOfMonth == 1 || i == 0) {
                             val x = side + colW * i
                             val layout = measurer.measure(if (d.dayOfMonth == 1) d.format(MONTH).uppercase() else "${d.dayOfMonth} ${d.format(MONTH).uppercase()}", labelStyle)
-                            if (x - lastX > 56.dp.toPx() && x + layout.size.width < size.width - side - 40.dp.toPx()) { drawText(layout, topLeft = Offset(x, top + tapeH + 8.dp.toPx())); lastX = x }
+                            if (x - lastX > 56.dp.toPx() && x + layout.size.width < size.width - side - 40.dp.toPx()) { ticks += x to layout; lastX = x }
                         }
                     }
                 }
@@ -128,14 +129,20 @@ fun TapeScrubber(
                 onDrawWithContent {
                     drawImage(bitmap)
                     val i = liveIndex
-                    drawRoundRect(c.accent, Offset(side + colW * i + 1.2.dp.toPx(), top - 3.dp.toPx()), Size(colW - 2.4.dp.toPx(), tapeH + 6.dp.toPx()), CornerRadius(colW / 2f), style = ringStroke)
+                    drawRoundRect(c.accent, Offset(side + colW * i + 1.2.dp.toPx(), top - 3.dp.toPx()), Size((colW - 2.4.dp.toPx()).coerceAtLeast(1f), tapeH + 6.dp.toPx()), CornerRadius(colW / 2f), style = ringStroke)
                     val label = start.plusDays(i.toLong()).let { if (it == activity.today) "TODAY" else "${it.dayOfMonth}" }
                     val tl = measurer.measure(label, Type.caps().copy(color = c.accent, fontSize = 9.sp))
-                    drawText(tl, topLeft = Offset((cx(i) - tl.size.width / 2f).coerceIn(side, size.width - side - tl.size.width), top + tapeH + 8.dp.toPx()))
+                    val x = (cx(i) - tl.size.width / 2f).coerceIn(side, size.width - side - tl.size.width)
+                    val y = top + tapeH + 6.dp.toPx()
+                    for ((left, text) in ticks) {
+                        if (left + text.size.width + 8.dp.toPx() < x || left > x + tl.size.width + 8.dp.toPx())
+                            drawText(text, topLeft = Offset(left, y))
+                    }
+                    drawText(tl, topLeft = Offset(x, y))
                     newestAt?.let { (ci, t) ->
                         val p = pulse.value
                         drawCircle(c.accent, unit * (0.64f + 1.6f * p), Offset(cx(ci), cy(t)), alpha = if (p < 1f) (1f - p) * 0.9f else 0.0f, style = Stroke(1.4.dp.toPx()))
-                        if (activity.snapshot.fetchedMs - latest.epochMs < 3 * 3_600_000L) drawCircle(c.accent, unit * 0.64f, Offset(cx(ci), cy(t)), style = Stroke(1.2.dp.toPx()))
+                        if (System.currentTimeMillis() - latest.epochMs in 0 until 3 * 3_600_000L) drawCircle(c.accent, unit * 0.64f, Offset(cx(ci), cy(t)), style = Stroke(1.2.dp.toPx()))
                     }
                 }
             },

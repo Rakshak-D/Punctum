@@ -15,7 +15,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -40,6 +40,7 @@ fun RhythmPage(activity: Activity?, bottomInset: Dp) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = bottomInset + 28.dp)) {
         item {
             TextBlock(Modifier.clip(SheetTop), top = 22.dp, bottom = 8.dp) {
+                if (!activity.known(activity.today)) Caps("INCOMPLETE HISTORY", color = c.accent)
                 Caps("RHYTHM · LAST ${r.days} DAYS · IST")
                 Spacer(Modifier.height(10.dp))
                 Txt(lead?.title ?: "When you work", Type.headline(32.sp))
@@ -49,7 +50,7 @@ fun RhythmPage(activity: Activity?, bottomInset: Dp) {
         item { Section("EVERY HOUR, EVERY WEEKDAY") { PunchCard(r) } }
         item { Section("TIME OF DAY") { StackedHoles(IntArray(TRACKS) { b -> r.hourly[b * 3] + r.hourly[b * 3 + 1] + r.hourly[b * 3 + 2] }, List(TRACKS) { "%02d".format(it * 3) }, "commits per three-hour block", 120.dp) } }
         item { Section("WEEKDAY") { StackedHoles(r.weekday, DAYS.map { it.take(3) }, "commits per weekday", 120.dp, names = DAYS) } }
-        item { Section("THIS WEEK AGAINST LAST") { WeekCompareRows(activity) } }
+        if (activity.covers(7)) item { Section("THIS WEEK AGAINST LAST") { WeekCompareRows(activity) } }
         if (insights.isNotEmpty()) {
             item { TextBlock(top = 26.dp, bottom = 6.dp) { Caps("OBSERVATIONS", size = 9.5.sp) } }
             items(insights, key = { it.id }) { i ->
@@ -81,24 +82,38 @@ private fun PunchCard(r: Rhythm) {
     val tick = rememberTick()
     var cell by remember { mutableIntStateOf(-1) }
     val peak = max(1, r.peakGrid)
+    fun shift(delta: Int): Boolean {
+        cell = if (cell < 0) r.grid.indexOf(r.peakGrid) else (cell + delta + r.grid.size) % r.grid.size
+        return true
+    }
     val labelW = 34.dp; val labelStyle = Type.caps().copy(color = c.soft, fontSize = 8.5.sp)
     val rowDp = 26.dp
     Column {
         TextBlock(bottom = 8.dp) {
-            val readout = if (cell < 0) "Touch the card to read a cell" else "${DAYS[cell / 24]} ${"%02d".format(cell % 24)}:00 · ${r.grid[cell]} ${if (r.grid[cell] == 1) "commit" else "commits"}"
+            val readout = if (cell < 0) "Touch to read · peak ${r.peakGrid}" else "${DAYS[cell / 24]} ${"%02d".format(cell % 24)}:00 · ${r.grid[cell]} ${if (r.grid[cell] == 1) "commit" else "commits"}"
             Caps(readout, color = if (cell < 0) c.soft else c.accent, size = 9.5.sp)
         }
         Box(
             Modifier.fillMaxWidth().height(rowDp * 7 + 26.dp)
-                .semantics { contentDescription = "Punch card of commits by weekday and hour. The busiest cell has $peak commits. Touch to read a cell." }
+                .semantics { contentDescription = "Punch card by weekday and hour. Peak ${r.peakGrid} commits."
+                    if (cell >= 0) stateDescription = "${DAYS[cell / 24]} ${cell % 24}:00, ${r.grid[cell]} commits"
+                    customActions = listOf(
+                        CustomAccessibilityAction("Next hour") { shift(1) },
+                        CustomAccessibilityAction("Previous hour") { shift(-1) },
+                        CustomAccessibilityAction("Next weekday") { shift(24) },
+                    )
+                }
                 .pointerInput(r) {
                     val inset = Inset.toPx(); val lw = labelW.toPx()
-                    fun at(o: Offset): Int { val w = (size.width - 2 * inset - lw) / 24f; val h = rowDp.toPx(); val col = ((o.x - inset - lw) / w).toInt(); val row = (o.y / h).toInt(); return if (col in 0..23 && row in 0..6) row * 24 + col else -1 }
+                    fun at(o: Offset): Int { val w = (size.width - 2 * inset - lw) / 24f; val h = rowDp.toPx(); val col = kotlin.math.floor((o.x - inset - lw) / w).toInt(); val row = (o.y / h).toInt(); return if (col in 0..23 && row in 0..6) row * 24 + col else -1 }
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
                         var i = at(down.position); if (i != cell) { cell = i; if (i >= 0) tick() }
                         do {
                             val ev = awaitPointerEvent(); val ch = ev.changes.firstOrNull() ?: break
+                            if (ch.isConsumed) break
+                            val drag = ch.position - down.position
+                            if (kotlin.math.abs(drag.x) > viewConfiguration.touchSlop && kotlin.math.abs(drag.x) > kotlin.math.abs(drag.y)) ch.consume()
                             i = at(ch.position); if (i != cell) { cell = i; if (i >= 0) tick() }
                         } while (ch.pressed)
                     }

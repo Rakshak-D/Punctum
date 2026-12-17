@@ -26,7 +26,7 @@ class CommitListService : RemoteViewsService() {
             override fun getViewAt(position: Int): RemoteViews? = rows.getOrNull(position)?.let { CommitRows.row(applicationContext, it) }
             override fun getLoadingView(): RemoteViews? = null
             override fun getViewTypeCount() = 1
-            override fun getItemId(position: Int) = rows.getOrNull(position)?.epochMs ?: position.toLong()
+            override fun getItemId(position: Int) = rows.getOrNull(position)?.let { it.epochMs xor it.key.hashCode().toLong() } ?: position.toLong()
             override fun hasStableIds() = true
         }
     }

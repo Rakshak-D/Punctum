@@ -28,6 +28,7 @@ object SyncEngine {
         fun pages(n: Int): Int = minOf(n, left()).coerceAtLeast(1)
 
         val recentFrom = if (base == null) today.minusDays((FIRST_DAYS - 1).toLong())
+        else if (base.partial) maxOf(base.coverageStart, today.minusDays(29))
         else maxOf(base.coverageStart, Ist.day(base.fetchedMs).minusDays(3)).let { if (it.isAfter(today)) today else it }
         val recent = gh.commitsBetween(login, recentFrom, today, pages(6))
 
@@ -36,10 +37,10 @@ object SyncEngine {
         val priorInWindow = if (recent.complete) emptyList() else base?.commits?.filter { it.day >= recentFrom }.orEmpty()
         (recent.commits + priorInWindow + kept).forEach { merged.putIfAbsent(it.key, it) }
         var coverageStart = base?.coverageStart ?: recentFrom
-        var partial = !recent.complete
-        if (base == null && !recent.complete) coverageStart = (recent.oldestDay?.plusDays(1) ?: today).coerceAtMost(today)
+        val partial = !recent.complete
+        if (!recent.complete && base == null) coverageStart = recent.oldestDay ?: today
 
-        var pulls = base?.pulls
+        var pulls: Pulls? = null
         if (left() >= 2) gh.pulls(login, today)?.let { pulls = it }
 
         // Back-fill one chunk of older history when the budget allows and this is not the very first paint.
@@ -47,9 +48,9 @@ object SyncEngine {
             val from = maxOf(today.minusDays((TARGET_DAYS - 1).toLong()), coverageStart.minusDays(CHUNK_DAYS.toLong()))
             val to = coverageStart.minusDays(1)
             val w = try { gh.commitsBetween(login, from, to, pages(4), maxWaitMs = 5_000) } catch (e: SyncException) { null }
-            if (w != null) {
+            if (w != null && w.complete) {
                 w.commits.forEach { merged.putIfAbsent(it.key, it) }
-                coverageStart = if (w.complete) from else (w.oldestDay?.plusDays(1) ?: coverageStart).coerceAtMost(coverageStart)
+                coverageStart = from
             }
         }
 
@@ -57,11 +58,11 @@ object SyncEngine {
         val commits = merged.values.filter { it.day >= oldest }.sortedByDescending { it.epochMs }
         if (coverageStart.isBefore(oldest)) coverageStart = oldest
 
-        val repos = if (base == null || nowMs - base.fetchedMs > REPO_REFRESH_MS || base.repos.isEmpty()) gh.repos(login).ifEmpty { base?.repos.orEmpty() } else base.repos
-        val learning = gh.learning(login, learningRepo) ?: base?.learning?.takeIf { learningRepo.isNotBlank() }
-
-        return Snapshot(login, nowMs, commits, coverageStart, pulls, repos, learning, partial)
+        val refreshed = if (base == null || nowMs - base.reposFetchedMs >= REPO_REFRESH_MS) gh.repos(login) else null
+        val progress = gh.learning(login, learningRepo)
+        val learning = progress ?: base?.learningFor(login, learningRepo)
+        return Snapshot(login, nowMs, commits, coverageStart, pulls, refreshed ?: base?.repos.orEmpty(), learning, partial,
+            if (refreshed != null) nowMs else base?.reposFetchedMs ?: 0, progress == null && learning != null)
     }
 
-    private fun LocalDate.coerceAtMost(max: LocalDate) = if (isAfter(max)) max else this
 }

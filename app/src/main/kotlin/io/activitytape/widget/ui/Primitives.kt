@@ -24,6 +24,8 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
@@ -37,9 +39,10 @@ fun Modifier.aurora(c: PunctumColors): Modifier = drawBehind {
     val a = if (c.dark) 0.78f else 0.92f
     fun light(color: Color, cx: Float, cy: Float, r: Float) =
         drawRect(Brush.radialGradient(listOf(color.copy(alpha = a), color.copy(alpha = 0f)), Offset(size.width * cx, size.height * cy), size.width * r))
-    light(c.accent, 0.08f, 0.04f, 1.05f)
+    light(c.accent, 0.08f, 0.20f, 1.05f)
     light(c.accent2, 0.98f, 0.38f, 0.95f)
     light(lerp(c.accent, c.accent2, 0.5f), 0.25f, 0.92f, 1.0f)
+    drawRect(Brush.verticalGradient(listOf(c.backdropBase.copy(alpha = 0.46f), Color.Transparent), endY = 280.dp.toPx()))
 }
 
 /** Press feedback that never changes layout: a tiny scale and a dim. */
@@ -83,15 +86,15 @@ fun Txt(text: String, style: TextStyle, modifier: Modifier = Modifier, color: Co
 
 /** A button that looks like a punched label: filled accent, mono caps, 48dp tall. */
 @Composable
-fun PunchButton(label: String, modifier: Modifier = Modifier, filled: Boolean = true, onClick: () -> Unit) {
+fun PunchButton(label: String, modifier: Modifier = Modifier, filled: Boolean = true, enabled: Boolean = true, onClick: () -> Unit) {
     val c = LocalColors.current
     val shape = RoundedCornerShape(50)
     Box(
         modifier.heightIn(min = 48.dp).clip(shape)
             .then(if (filled) Modifier.background(c.accent) else Modifier.border(1.5.dp, c.ink.copy(alpha = 0.55f), shape))
-            .pressable(onClick = onClick).padding(horizontal = 22.dp),
+            .pressable(enabled = enabled, onClick = onClick).padding(horizontal = 18.dp),
         contentAlignment = Alignment.Center,
-    ) { Caps(label, color = if (filled) (if (c.dark) c.paper else c.paper) else c.ink, size = androidx.compose.ui.unit.TextUnit.Unspecified) }
+    ) { Caps(label, color = if (!enabled) c.soft else if (filled) c.paper else c.ink, size = androidx.compose.ui.unit.TextUnit.Unspecified) }
 }
 
 /** An on/off control drawn as a punched slot with a moving hole. */
@@ -101,7 +104,7 @@ fun PunchToggle(checked: Boolean, label: String, onChange: (Boolean) -> Unit) {
     val reduce = LocalReduceMotion.current
     val t by animateFloatAsState(if (checked) 1f else 0f, if (reduce) snap() else spring(dampingRatio = 0.75f, stiffness = 500f), label = "toggle")
     Box(
-        Modifier.size(width = 56.dp, height = 48.dp).semantics { role = Role.Switch; contentDescription = label + if (checked) ", on" else ", off" }
+        Modifier.size(width = 56.dp, height = 48.dp).semantics { toggleableState = androidx.compose.ui.state.ToggleableState(checked); role = Role.Switch; contentDescription = label + if (checked) ", on" else ", off" }
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onChange(!checked) },
         contentAlignment = Alignment.Center,
     ) {
@@ -120,7 +123,7 @@ fun Choice(label: String, selected: Boolean, modifier: Modifier = Modifier, onCl
     val c = LocalColors.current
     val shape = RoundedCornerShape(50)
     Box(
-        modifier.heightIn(min = 40.dp).clip(shape)
+        modifier.heightIn(min = 48.dp).semantics { this.selected = selected }.clip(shape)
             .background(if (selected) c.ink else Color.Transparent)
             .border(1.dp, if (selected) c.ink else c.ink.copy(alpha = 0.28f), shape)
             .pressable(role = Role.RadioButton, label = label + if (selected) ", selected" else "", onClick = onClick)
@@ -132,7 +135,17 @@ fun Choice(label: String, selected: Boolean, modifier: Modifier = Modifier, onCl
 @Composable
 fun rememberTick(): () -> Unit {
     val view = LocalView.current; val on = LocalHaptics.current
-    return remember(view, on) { { if (on) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) } }
+    return remember(view, on) {
+        var last = 0L
+        val tick: () -> Unit = {
+            val now = android.os.SystemClock.uptimeMillis()
+            if (on && now - last >= 45) {
+                last = now
+                view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            }
+        }
+        tick
+    }
 }
 
 /** A circle that slowly punches in and out; the loading mark. Static when the user asked for reduced motion. */
@@ -147,6 +160,13 @@ fun PunchingDots(modifier: Modifier = Modifier, count: Int = 8) {
             val k = (1f - (phase / count)).coerceIn(0f, 1f)
             drawCircle(c.ink.copy(alpha = 0.18f + 0.6f * k * k), gap * (0.12f + 0.12f * k), Offset(gap * (i + 0.5f), size.height / 2))
         }
+    }
+}
+
+internal fun androidx.compose.ui.platform.UriHandler.openExternal(url: String, learning: Boolean = false) {
+    if (!io.activitytape.widget.domain.safeLink(url, learning)) return
+    try { openUri(url) } catch (_: IllegalArgumentException) {
+        // Some managed devices have no browser.
     }
 }
 

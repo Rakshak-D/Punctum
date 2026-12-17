@@ -31,7 +31,9 @@ private val TABS = listOf("TAPE", "RHYTHM", "REPOS", "TRAIL")
 @Composable
 fun PunctumRoot(vm: MainViewModel, requestedDay: LocalDate?, onDayConsumed: () -> Unit) {
     val prefs by vm.prefs.collectAsState()
-    val activity by vm.activity.collectAsState()
+    val indexed by vm.activity.collectAsState()
+    val activity = indexed?.takeIf { it.snapshot.login.equals(prefs.login, true) }
+    val reduce = LocalReduceMotion.current
     val sync by vm.sync.collectAsState()
     val arrivals by vm.arrivals.collectAsState()
     val snapshot by vm.snapshot.collectAsState()
@@ -39,32 +41,32 @@ fun PunctumRoot(vm: MainViewModel, requestedDay: LocalDate?, onDayConsumed: () -
 
     val pager = rememberPagerState { TABS.size }
     val scope = rememberCoroutineScope()
-    var selectedEpoch by rememberSaveable { mutableLongStateOf(Ist.today().toEpochDay()) }
+    var selectedEpoch by rememberSaveable(prefs.login) { mutableStateOf<Long?>(null) }
     var settingsOpen by rememberSaveable { mutableStateOf(false) }
     val today = activity?.today ?: Ist.today()
-    val selected = LocalDate.ofEpochDay(selectedEpoch).let { if (it.isAfter(today)) today else it }
+    val selected = selectedEpoch?.let(LocalDate::ofEpochDay)?.takeIf { it in today.minusDays(89)..today } ?: today
 
-    LaunchedEffect(requestedDay) { requestedDay?.let { selectedEpoch = it.toEpochDay(); pager.scrollToPage(0); settingsOpen = false; onDayConsumed() } }
+    LaunchedEffect(requestedDay) { requestedDay?.let { selectedEpoch = it.takeUnless { date -> date == today }?.toEpochDay(); pager.scrollToPage(0); settingsOpen = false; onDayConsumed() } }
 
-    val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding().coerceAtLeast(24.dp)
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
     Box(Modifier.fillMaxSize().aurora(c)) {
         Column(Modifier.fillMaxSize().padding(top = top)) {
-            Header(sync, pager.currentPage, { pager.currentPageOffsetFraction }, onTab = { scope.launch { pager.animateScrollToPage(it) } }, onSync = vm::syncNow, onSettings = { settingsOpen = true })
+            Header(sync, pager.currentPage, { pager.currentPageOffsetFraction }, onTab = { scope.launch { if (reduce) pager.scrollToPage(it) else pager.animateScrollToPage(it) } }, onSync = vm::syncNow, onSettings = { settingsOpen = true })
             HorizontalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1, key = { it }) { page ->
                 Box(Modifier.padding(horizontal = 12.dp)) {
                     when (page) {
-                        0 -> TapePage(activity, sync, prefs.login, selected, arrivals, { selectedEpoch = it.toEpochDay() }, vm::syncNow, bottom)
+                        0 -> TapePage(activity, sync, prefs.login, selected, arrivals, { selectedEpoch = it.takeUnless { date -> date == today }?.toEpochDay() }, vm::syncNow, bottom)
                         1 -> RhythmPage(activity, bottom)
                         2 -> ReposPage(activity, prefs.hidden.size, vm::toggleRepo, vm::showAllRepos, bottom)
-                        else -> TrailPage(snapshot?.learning, today, prefs.learningRepo, prefs.login, bottom) { settingsOpen = true }
+                        else -> TrailPage(snapshot?.learningFor(prefs.login, prefs.learningRepo), today, prefs.learningRepo, prefs.login, bottom, snapshot?.learningStale == true, sync) { settingsOpen = true }
                     }
                 }
             }
         }
-        AnimatedVisibility(settingsOpen, enter = slideInVertically(if (LocalReduceMotion.current) tween(0) else tween(320, easing = FastOutSlowInEasing)) { it } + fadeIn(tween(120)),
-            exit = slideOutVertically(if (LocalReduceMotion.current) tween(0) else tween(240)) { it } + fadeOut(tween(120))) {
+        AnimatedVisibility(settingsOpen, enter = slideInVertically(if (LocalReduceMotion.current) tween(0) else tween(320, easing = FastOutSlowInEasing)) { it } + fadeIn(tween(if (reduce) 0 else 120)),
+            exit = slideOutVertically(if (LocalReduceMotion.current) tween(0) else tween(240)) { it } + fadeOut(tween(if (reduce) 0 else 120))) {
             BackHandler { settingsOpen = false }
             SettingsScreen(prefs, sync, snapshot, SettingsActions(
                 onLogin = vm::setLogin, onTheme = vm::setTheme, onPalette = vm::setPalette, onHaptics = vm::setHaptics, onSyncHours = vm::setSyncHours,
@@ -88,8 +90,8 @@ private fun Header(sync: SyncState, page: Int, offset: () -> Float, onTab: (Int)
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
             TABS.forEachIndexed { i, label ->
-                Box(Modifier.weight(1f).heightIn(min = 44.dp).pressable(role = Role.Tab, label = "$label tab${if (i == page) ", selected" else ""}") { onTab(i) }, contentAlignment = Alignment.Center) {
-                    Caps(label, color = onAurora.copy(alpha = if (i == page) 1f else 0.6f), size = 10.5.sp)
+                Box(Modifier.weight(1f).heightIn(min = 48.dp).semantics { selected = i == page }.pressable(role = Role.Tab, label = "$label tab${if (i == page) ", selected" else ""}") { onTab(i) }, contentAlignment = Alignment.Center) {
+                    Caps(label, color = onAurora.copy(alpha = if (i == page) 1f else 0.86f), size = 10.5.sp)
                 }
             }
         }

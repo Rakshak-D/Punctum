@@ -26,7 +26,7 @@ data class Commit(val sha: String, val repo: String, val message: String, val ur
     val day: LocalDate = Ist.day(epochMs)
     val hour: Int = Ist.hour(epochMs)
     val shortRepo: String get() = repo.substringAfter('/')
-    val key: String get() = "$repo@$sha"
+    val key: String get() = "${repo.lowercase()}@$sha"
 }
 
 data class RepoMeta(val fullName: String, val language: String, val description: String, val pushedMs: Long, val stars: Int)
@@ -53,7 +53,13 @@ data class Snapshot(
     val learning: Learning?,
     /** True when the most recent sync could not page the whole recent window (rate limit / network). */
     val partial: Boolean,
+    val reposFetchedMs: Long = 0,
+    val learningStale: Boolean = false,
 ) {
+    fun learningFor(owner: String, name: String) = learning?.takeIf {
+        name.isNotBlank() && it.repo.equals("$owner/$name", true)
+    }
+
     /** The same snapshot without commits from repositories the user has chosen to hide. */
     fun without(hidden: Set<String>): Snapshot = if (hidden.isEmpty()) this else copy(commits = commits.filter { it.repo.lowercase() !in hidden })
 
@@ -62,3 +68,11 @@ data class Snapshot(
             Snapshot(login, 0L, emptyList(), today, null, emptyList(), null, false)
     }
 }
+
+/** Also validate links from snapshots written by older versions. */
+fun safeLink(value: String, learning: Boolean = false): Boolean = runCatching {
+    val uri = java.net.URI(value)
+    val host = uri.host?.lowercase()
+    uri.scheme == "https" && uri.rawUserInfo == null && uri.port == -1 &&
+        (if (learning) host in setOf("deep-ml.com", "www.deep-ml.com", "github.com") else host == "github.com")
+}.getOrDefault(false)

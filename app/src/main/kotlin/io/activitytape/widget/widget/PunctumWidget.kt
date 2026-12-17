@@ -119,12 +119,20 @@ class PunctumWidget : AppWidgetProvider() {
             android.util.Log.i("PunctumWidget", "render id=$id sizes=${sizes.joinToString { "${it.width.toInt()}x${it.height.toInt()}" }} opts=min ${opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH)}x${opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT)} max ${opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH)}x${opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT)}")
             // Android rejects an update whose bitmaps exceed about 1.5 screens of 32-bit pixels. Several very large sizes at once
             // (a foldable, say) can still reach that, so draw those at a lower resolution rather than crash.
-            for (scale in RENDER_SCALES) try {
-                manager.updateAppWidget(id, viewsFor(c, id, opts, m, scale))
-                return
-            } catch (e: IllegalArgumentException) {
-                if (!e.message.orEmpty().contains("bitmap memory")) throw e
-                android.util.Log.w("PunctumWidget", "widget $id is too large to draw at scale $scale", e)
+            // Three ALPHA_8 planes per size. Avoid allocating a rejected set before the first binder call.
+            val dm = c.resources.displayMetrics
+            val pixels = sizes.sumOf { it.width.toDouble() * it.height } * dm.density * dm.density
+            val ceiling = dm.widthPixels.toDouble() * dm.heightPixels * 6
+            val initial = kotlin.math.sqrt(ceiling / (3 * pixels)).toFloat().coerceAtMost(1f)
+            for (factor in RENDER_SCALES) {
+                val scale = initial * factor
+                try {
+                    manager.updateAppWidget(id, viewsFor(c, id, opts, m, scale))
+                    return
+                } catch (e: IllegalArgumentException) {
+                    if (!e.message.orEmpty().contains("bitmap memory")) throw e
+                    android.util.Log.w("PunctumWidget", "widget $id is too large to draw at scale $scale", e)
+                }
             }
         }
 
@@ -140,11 +148,11 @@ class PunctumWidget : AppWidgetProvider() {
 
         /** Portrait is minimum width by maximum height, landscape maximum width by minimum height. */
         private fun orientationSizes(o: Bundle): Pair<SizeF, SizeF> {
-            val minW = o.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 250).toFloat().coerceAtLeast(110f)
-            val minH = o.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 110).toFloat().coerceAtLeast(50f)
+            val minW = o.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 250).toFloat().coerceIn(110f, 2048f)
+            val minH = o.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 110).toFloat().coerceIn(50f, 2048f)
             val maxW = o.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, 0).toFloat().takeIf { it > 0 } ?: minW
             val maxH = o.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 0).toFloat().takeIf { it > 0 } ?: minH
-            return SizeF(minW, maxH) to SizeF(maxW, minH)
+            return SizeF(minW, maxH.coerceIn(50f, 2048f)) to SizeF(maxW.coerceIn(110f, 2048f), minH)
         }
 
         /**
@@ -159,7 +167,7 @@ class PunctumWidget : AppWidgetProvider() {
             else emptyList()
             val (portrait, landscape) = orientationSizes(o)
             val real = if (listed.isNotEmpty()) listed else listOf(portrait, landscape)
-            val all = real.filter { it.width >= 40f && it.height >= 40f }.distinctBy { (it.width / 8).toInt() * 1000 + (it.height / 8).toInt() }
+            val all = real.filter { it.width in 110f..2048f && it.height in 50f..2048f }.distinctBy { (it.width / 8).toInt() * 1000 + (it.height / 8).toInt() }
             return all.ifEmpty { listOf(portrait) }.sortedBy { it.width * it.height }.let { if (it.size <= 3) it else listOf(it.first(), it[it.size / 2], it.last()) }
         }
 
@@ -177,7 +185,7 @@ class PunctumWidget : AppWidgetProvider() {
             applyPalette(c, rv)
 
             // The geometry is in bitmap pixels; view padding is in screen pixels.
-            fun screenPx(v: Float) = (v / scale).toInt().coerceAtLeast(0)
+            fun screenPx(v: Float) = kotlin.math.round(v / scale).toInt().coerceAtLeast(0)
             fun place(viewId: Int, r: android.graphics.RectF) =
                 rv.setViewPadding(viewId, screenPx(r.left), screenPx(r.top), screenPx(geo.w - r.right), screenPx(geo.h - r.bottom))
 
@@ -188,9 +196,9 @@ class PunctumWidget : AppWidgetProvider() {
             place(R.id.hero_box, geo.hero)
             rv.setOnClickPendingIntent(R.id.hero_hit, PendingIntent.getActivity(c, id * 10 + 1,
                 Intent(c, MainActivity::class.java).setAction(Intent.ACTION_VIEW).setData("punctum://day/${m.selected}".toUri()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP), flags))
-            val n = m.count
+            val n = a?.countLabel(m.selected) ?: "—"
             rv.setContentDescription(R.id.hero_hit, if (a == null) "Punctum. No data yet. Opens the app." else
-                "${m.selected.format(LONG_DATE)}: $n commit${if (n == 1) "" else "s"}. ${a.streak.current}-day streak. Opens Punctum.")
+                "${m.selected.format(LONG_DATE)}: ${spokenCount(n)}. Opens Punctum.")
 
             // Sync control.
             if (geo.sync != null) {
@@ -217,8 +225,8 @@ class PunctumWidget : AppWidgetProvider() {
                 rv.setOnClickPendingIntent(hit, PendingIntent.getBroadcast(c, id * 100 + i + 1000,
                     Intent(c, PunctumWidget::class.java).setAction(ACTION_SELECT).setData("punctum://select/$id/${d.toEpochDay()}".toUri())
                         .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id).putExtra(EXTRA_DAY, d.toEpochDay()), flags))
-                val cnt = a?.count(d) ?: 0
-                rv.setContentDescription(hit, "${d.format(LONG_DATE)}, $cnt commit${if (cnt == 1) "" else "s"}. Show this day.")
+                val cnt = a?.countLabel(d) ?: "—"
+                rv.setContentDescription(hit, "${d.format(LONG_DATE)}, ${spokenCount(cnt)}. Show this day.")
             }
 
             // Scrollable commit history for the selected day (tall widgets only).
@@ -226,13 +234,13 @@ class PunctumWidget : AppWidgetProvider() {
                 rv.setViewVisibility(R.id.list_box, View.VISIBLE)
                 place(R.id.list_box, geo.list)
                 val commits = a?.day(m.selected)?.commits.orEmpty()
-                rv.setTextViewText(R.id.list_empty, if (a == null) "Waiting for the first sync." else if (m.isToday) "Nothing punched yet today." else "A quiet day.")
+                rv.setTextViewText(R.id.list_empty, if (a == null) "Waiting for the first sync." else if (!a.known(m.selected)) "Day not fully indexed." else if (m.isToday) "Nothing punched yet today." else "A quiet day.")
                 rv.setEmptyView(R.id.list, R.id.list_empty)
                 rv.setPendingIntentTemplate(R.id.list, PendingIntent.getActivity(c, id * 10 + 3,
                     Intent(c, OpenLinkActivity::class.java), PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0)))
                 if (Build.VERSION.SDK_INT >= 31) {
                     val b = RemoteViews.RemoteCollectionItems.Builder().setHasStableIds(true).setViewTypeCount(1)
-                    commits.take(MAX_ROWS).forEach { b.addItem(it.epochMs xor it.sha.hashCode().toLong(), CommitRows.row(c, it)) }
+                    commits.take(MAX_ROWS).forEach { b.addItem(it.epochMs xor it.key.hashCode().toLong(), CommitRows.row(c, it)) }
                     if (commits.size > MAX_ROWS) b.addItem(Long.MIN_VALUE, CommitRows.more(c, commits.size - MAX_ROWS))
                     rv.setRemoteAdapter(R.id.list, b.build())
                 } else {
@@ -244,6 +252,12 @@ class PunctumWidget : AppWidgetProvider() {
                 }
             } else rv.setViewVisibility(R.id.list_box, View.GONE)
             return rv
+        }
+
+        private fun spokenCount(n: String) = when (n) {
+            "—" -> "Commit count unknown"
+            "1" -> "1 commit"
+            else -> if (n.endsWith("+")) "At least ${n.dropLast(1)} commits" else "$n commits"
         }
 
         private fun hitId(i: Int): Int = HIT_IDS[i]

@@ -2,6 +2,10 @@
 
 What changed, what was checked, and what was learned. Newest first. Dates are India Standard Time.
 
+## 2.1.0 review candidate (versionCode 12)
+
+[Register audit](REGISTER.md) covers the day reader, coverage, sync ownership, widget rows, migration and evidence. Main and release signing gates remain separate.
+
 ## 2.0.1 (versionCode 11), 16 December 2026
 
 ### Rename

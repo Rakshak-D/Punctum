@@ -63,18 +63,18 @@ fun SettingsScreen(prefs: Prefs, sync: SyncState, snapshot: Snapshot?, actions: 
             Field(name, { name = it.trim() }, "GitHub username", valid || name.isEmpty())
             Spacer(Modifier.height(10.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                PunchButton("SWITCH", filled = name != prefs.login && valid) { if (valid && name != prefs.login) actions.onLogin(name) }
+                PunchButton("SWITCH", enabled = !name.equals(prefs.login, true) && valid, filled = !name.equals(prefs.login, true) && valid) { if (valid && name != prefs.login) actions.onLogin(name) }
                 Spacer(Modifier.width(14.dp))
                 Txt(if (!valid && name.isNotEmpty()) "Letters, digits and single hyphens only." else "Public, read-only. No sign-in and no token.", Type.data(11.sp), Modifier.weight(1f), color = if (!valid && name.isNotEmpty()) c.accent else c.soft)
             }
             // ---------------------------------------------------------------- appearance
             Group("APPEARANCE")
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 for ((id, label) in listOf("system" to "SYSTEM", "light" to "LIGHT", "dark" to "DARK")) Choice(label, prefs.theme == id) { actions.onTheme(id) }
             }
             Spacer(Modifier.height(18.dp))
             Caps("COLOUR", size = 9.sp); Spacer(Modifier.height(10.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Swatch("Wallpaper", prefs.palette == Palettes.WALLPAPER, Brush.sweepGradient(listOf(Color(0xFFF6B27A), Color(0xFFE0708A), Color(0xFF6D7BD8), Color(0xFF58C1B0), Color(0xFFF6B27A)))) { actions.onPalette(Palettes.WALLPAPER) }
                 Palettes.ALL.forEach { p -> Swatch(p.name, prefs.palette == p.id, SolidColor(p.light.accent.let { Color(it) })) { actions.onPalette(p.id) } }
             }
@@ -91,7 +91,7 @@ fun SettingsScreen(prefs: Prefs, sync: SyncState, snapshot: Snapshot?, actions: 
             PunchButton("ADD TO HOME SCREEN") { requestPin(ctx) }
             // ---------------------------------------------------------------- sync
             Group("SYNC")
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { for ((h, l) in listOf(0 to "MANUAL", 1 to "1 H", 2 to "2 H", 6 to "6 H")) Choice(l, prefs.syncHours == h) { actions.onSyncHours(h) } }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { for ((h, l) in listOf(0 to "MANUAL", 1 to "1 H", 2 to "2 H", 6 to "6 H")) Choice(l, prefs.syncHours == h) { actions.onSyncHours(h) } }
             Spacer(Modifier.height(10.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Txt(when {
@@ -100,7 +100,7 @@ fun SettingsScreen(prefs: Prefs, sync: SyncState, snapshot: Snapshot?, actions: 
                     snapshot == null -> "Not synced yet."
                     else -> "Last synced ${HM.format(Instant.ofEpochMilli(snapshot.fetchedMs))} IST · ${snapshot.commits.size} commits indexed"
                 }, Type.data(11.5.sp), Modifier.weight(1f), color = if (sync is SyncState.Failed) c.accent else c.soft)
-                PunchButton("SYNC NOW", filled = false) { actions.onSyncNow() }
+                PunchButton("SYNC NOW", filled = false, enabled = sync !is SyncState.Running) { actions.onSyncNow() }
             }
             Spacer(Modifier.height(6.dp))
             Txt("Android decides exactly when background syncs run; roughly the chosen interval while online.", Type.data(11.sp), color = c.soft)
@@ -108,14 +108,23 @@ fun SettingsScreen(prefs: Prefs, sync: SyncState, snapshot: Snapshot?, actions: 
             Group("DATA")
             Caps("LEARNING REPOSITORY (DEEP-ML)", size = 9.sp); Spacer(Modifier.height(6.dp))
             var repo by remember(prefs.learningRepo) { mutableStateOf(prefs.learningRepo) }
-            Field(repo, { repo = it.trim() }, "deep-ml", true)
+            val validRepo = repo.isBlank() || (repo !in setOf(".", "..") && repo.matches(Regex("[A-Za-z0-9_.-]{1,100}")))
+            Field(repo, { repo = it.trim() }, "Repository name", validRepo)
+            Txt(if (validRepo) "Leave blank to turn off Trail." else "Enter the repository name without the owner or URL.", Type.data(11.sp), color = if (validRepo) c.soft else c.accent)
             Spacer(Modifier.height(10.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                PunchButton("SAVE", filled = repo != prefs.learningRepo) { actions.onLearningRepo(repo) }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                PunchButton("SAVE", enabled = validRepo && repo != prefs.learningRepo, filled = validRepo && repo != prefs.learningRepo) { actions.onLearningRepo(repo) }
                 if (prefs.hidden.isNotEmpty()) PunchButton("SHOW ${prefs.hidden.size} HIDDEN", filled = false, onClick = actions.onShowAll)
             }
             Spacer(Modifier.height(10.dp))
-            PunchButton("CLEAR CACHED DATA", filled = false, onClick = actions.onClearCache)
+            var confirm by remember(prefs.login) { mutableStateOf(false) }
+            if (confirm) {
+                Txt("Remove cached history and download it again? Your settings will stay.", Type.body())
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PunchButton("CANCEL", filled = false) { confirm = false }
+                    PunchButton("CLEAR") { confirm = false; actions.onClearCache() }
+                }
+            } else PunchButton("CLEAR CACHED DATA", filled = false) { confirm = true }
             // ---------------------------------------------------------------- about
             Group("ABOUT")
             Txt("Punctum ${BuildConfig.VERSION_NAME}", Type.title(20.sp))
@@ -152,7 +161,7 @@ fun SettingsScreen(prefs: Prefs, sync: SyncState, snapshot: Snapshot?, actions: 
 
 @Composable private fun Swatch(name: String, selected: Boolean, brush: Brush, onClick: () -> Unit) {
     val c = LocalColors.current
-    Box(Modifier.size(48.dp).pressable(role = Role.RadioButton, label = "$name palette${if (selected) ", selected" else ""}", onClick = onClick), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(48.dp).semantics { this.selected = selected }.pressable(role = Role.RadioButton, label = "$name palette${if (selected) ", selected" else ""}", onClick = onClick), contentAlignment = Alignment.Center) {
         Box(Modifier.size(34.dp).clip(CircleShape).background(brush))
         if (selected) Box(Modifier.size(44.dp).border(2.dp, c.ink, CircleShape))
     }

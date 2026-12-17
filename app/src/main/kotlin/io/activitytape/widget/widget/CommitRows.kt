@@ -17,17 +17,35 @@ import java.util.Locale
 object CommitRows {
     private val HM = DateTimeFormatter.ofPattern("HH:mm", Locale.ENGLISH).withZone(Ist.ZONE)
 
+    private fun template(c: Context): RemoteViews {
+        val v = RemoteViews(c.packageName, R.layout.widget_row)
+        val scale = c.resources.displayMetrics.density * c.resources.configuration.fontScale.coerceAtMost(1.3f)
+        for (id in intArrayOf(R.id.row_time, R.id.row_repo, R.id.row_msg)) {
+            v.setTextViewTextSize(id, android.util.TypedValue.COMPLEX_UNIT_PX, scale * if (id == R.id.row_msg) 13 else 11)
+        }
+        val p = Palettes.fixed(c.app().settings.palette)
+        if (Build.VERSION.SDK_INT < 31 && p != null) {
+            val mode = c.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK
+            val hues = if (mode == android.content.res.Configuration.UI_MODE_NIGHT_YES) p.dark else p.light
+            v.setTextColor(R.id.row_time, hues.ink)
+            v.setTextColor(R.id.row_repo, hues.accent)
+            v.setTextColor(R.id.row_msg, hues.ink)
+        }
+        return v
+    }
+
     /** Stands in for the rows a very busy day has beyond what one widget update can carry. */
     fun more(c: Context, count: Int): RemoteViews {
-        val v = RemoteViews(c.packageName, R.layout.widget_row)
+        val v = template(c)
         v.setViewVisibility(R.id.row_repo, View.GONE)
-        v.setTextViewText(R.id.row_msg, "$count more. Tap the big number to see them all.")
+        v.setTextViewText(R.id.row_msg, "$count more · open Punctum")
         Palettes.fixed(c.app().settings.palette)?.let { p -> if (Build.VERSION.SDK_INT >= 31) v.setColorInt(R.id.row_msg, "setTextColor", p.light.ink, p.dark.ink) }
         return v
     }
 
     fun row(c: Context, commit: Commit): RemoteViews {
-        val v = RemoteViews(c.packageName, R.layout.widget_row)
+        val v = template(c)
+        v.setViewVisibility(R.id.row_repo, View.VISIBLE)
         v.setTextViewText(R.id.row_time, HM.format(Instant.ofEpochMilli(commit.epochMs)))
         v.setTextViewText(R.id.row_repo, commit.shortRepo.uppercase(Locale.ENGLISH))
         v.setTextViewText(R.id.row_msg, commit.message.ifEmpty { "(no message)" })

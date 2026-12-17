@@ -36,12 +36,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setPalette(v: String) { app.settings.palette = v; PunctumWidget.updateAll(app) }
     fun setHaptics(v: Boolean) { app.settings.haptics = v }
     fun setSyncHours(v: Int) { app.settings.syncHours = v; SyncScheduler.ensurePeriodic(app) }
-    fun setLearningRepo(v: String) { app.settings.learningRepo = v; syncNow() }
+    fun setLearningRepo(v: String) { repo.reset(learningRepo = v) }
     fun toggleRepo(repo: String) {
         val key = repo.lowercase(); val cur = app.settings.hiddenRepos
         app.settings.hiddenRepos = if (key in cur) cur - key else cur + key
         PunctumWidget.updateAll(app)
     }
     fun showAllRepos() { app.settings.hiddenRepos = emptySet(); PunctumWidget.updateAll(app) }
-    fun clearCache() { app.store.clear(); repo.reload(); app.settings.lastError = ""; PunctumWidget.updateAll(app); syncNow() }
+    fun clearCache() { repo.reset() }
 }

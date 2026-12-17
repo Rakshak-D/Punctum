@@ -51,6 +51,8 @@ private val HM = DateTimeFormatter.ofPattern("HH:mm", Locale.ENGLISH).withZone(I
 fun dateline(d: LocalDate): String = d.format(DATELINE).uppercase(Locale.ENGLISH)
 
 class TapeArt(context: Context, private val density: Float, fontScale: Float) {
+    private val rowPx = context.resources.getDimensionPixelSize(R.dimen.commit_row_height)
+    private val screenScale = density / context.resources.displayMetrics.density
     private val fs = min(fontScale, 1.3f)
     private val display: Typeface = context.resources.getFont(R.font.fraunces)
     private val mono: Typeface = context.resources.getFont(R.font.jetbrains_mono)
@@ -82,7 +84,7 @@ class TapeArt(context: Context, private val density: Float, fontScale: Float) {
         val texts = ArrayList<RectF>()
         fun Canvas.text(s: String, x: Float, y: Float, p: Paint): RectF {
             val b = Rect(); p.getTextBounds(s, 0, s.length, b)
-            val left = when (p.textAlign) { Paint.Align.LEFT -> x; Paint.Align.CENTER -> x - p.measureText(s) / 2; Paint.Align.RIGHT -> x - p.measureText(s) }
+            val left = when (requireNotNull(p.textAlign)) { Paint.Align.LEFT -> x; Paint.Align.CENTER -> x - p.measureText(s) / 2; Paint.Align.RIGHT -> x - p.measureText(s) }
             drawText(s, x, y, p)
             return RectF(left + b.left, y + b.top, left + b.right, y + b.bottom).also { if (s.isNotEmpty()) texts += it }
         }
@@ -141,7 +143,7 @@ class TapeArt(context: Context, private val density: Float, fontScale: Float) {
         }
         a?.latest?.let { c ->   // a fresh commit (under three hours old) glows
             val di = days.indexOf(c.day)
-            if (di >= 0 && m.fetchedMs - c.epochMs < 3 * 3_600_000L)
+            if (di >= 0 && m.nowMs - c.epochMs in 0 until 3 * 3_600_000L)
                 ca.drawCircle(cx(di), cy(trackOf(c.hour)), unit * 0.64f, Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = Color.WHITE; strokeWidth = dp(1.2f) })
         }
         if (kind != Kind.STRIP && !squat) {      // month ticks under the tape
@@ -162,7 +164,7 @@ class TapeArt(context: Context, private val density: Float, fontScale: Float) {
         // ---------- the number ----------
         val count = m.count
         var number = RectF()
-        val numText = if (noData) "—" else count.toString()
+        val numText = a?.countLabel(m.selected) ?: "—"
         fun numeral(x: Float, top: Float, bottom: Float, maxW: Float): RectF {
             val weight = if (noData || count == 0) 300 else 560
             val p = type(1f, display, variation = "'wght' $weight, 'opsz' 144, 'SOFT' 100, 'WONK' 0")
@@ -173,7 +175,7 @@ class TapeArt(context: Context, private val density: Float, fontScale: Float) {
             number = ci.text(numText, x - b.left, bottom, p)
             return RectF(x - dp(4f), bottom - b.height() - dp(6f), x + b.width() + dp(10f), bottom + dp(6f))
         }
-        val unitLabel = if (noData) "NO DATA YET" else if (m.isToday) "COMMITS TODAY" else "COMMITS"
+        val unitLabel = if (noData) "NO DATA YET" else if (!a.known(m.selected)) "INCOMPLETE" else if (m.isToday) "COMMITS TODAY" else "COMMITS"
         /** The long date ("TUE 15 DEC") when it fits in [maxW], otherwise just "15 DEC". */
         fun fittedDate(paint: Paint, maxW: Float): String {
             val full = dateline(m.selected)
@@ -263,7 +265,7 @@ class TapeArt(context: Context, private val density: Float, fontScale: Float) {
             }
             Kind.TALL -> {
                 val base = pad + sp(9.5f)
-                ci.text(dateline(m.selected), pad, base, caps(9.5f, color = SOFT))
+                date(base, W - 2 * pad - syncWidth(false) - dp(12f))
                 syncRect = sync(W - pad, base, true)
                 val top = base + dp(8f); val numBottom = tape.top - dp(26f)
                 numeral(pad, top, numBottom, W * 0.34f)
@@ -292,8 +294,14 @@ class TapeArt(context: Context, private val density: Float, fontScale: Float) {
                     val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = FAINT }
                     while (dx < stop) { ci.drawCircle(dx, y - dp(2f), dp(0.7f), dot); dx += dp(4f) }
                 }
-                // Shorter than one row is a clipped sliver, not a list.
-                list = RectF(pad - dp(4f), tape.bottom + axisH + dp(10f), W - pad + dp(4f), H - pad).takeIf { it.height() >= dp(40f) }
+                // Match the XML row in display pixels, even when masks use reduced resolution.
+                val start = ((tape.bottom + axisH + dp(10f)) / screenScale).roundToInt()
+                val room = (H / screenScale).roundToInt() - start - (pad / screenScale).roundToInt()
+                val rowsHeight = room / rowPx * rowPx
+                if (rowsHeight > 0) {
+                    val y = start + (room - rowsHeight) / 2
+                    list = RectF(pad - dp(4f), y * screenScale, W - pad + dp(4f), (y + rowsHeight) * screenScale)
+                }
                 hero = RectF(0f, syncRect.bottom, lx - dp(8f), tape.top - dp(6f))
             }
         }
@@ -303,12 +311,12 @@ class TapeArt(context: Context, private val density: Float, fontScale: Float) {
     private class Row(val label: String, val value: String, val delta: String? = null)
 
     private fun ledger(a: Activity?): List<Row> {
-        if (a == null) return listOf(Row("7 DAYS", "—"), Row("30 DAYS", "—"), Row("STREAK", "—"))
+        if (a == null || !a.known(a.today)) return listOf(Row("7 DAYS", "—"), Row("30 DAYS", "—"), Row("STREAK", "—"))
         val wk = a.week
         val d = wk.percent?.let { (if (it >= 0) "+" else "−") + abs(it) + "%" }
         val s = a.streak
         return listOf(
-            Row("7 DAYS", wk.thisWeek.toString(), d),
+            Row("7 DAYS", if (a.covers(7)) wk.thisWeek.toString() else "—", d),
             Row(if (a.covers(30)) "30 DAYS" else "${a.coverageDays} DAYS", a.sum(min(30, a.coverageDays)).toString()),
             Row("STREAK", if (s.current == 0) "0d" else "${s.current}d${if (s.capped) "+" else ""}"),
         )

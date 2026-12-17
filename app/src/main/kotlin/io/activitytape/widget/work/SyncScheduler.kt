@@ -25,10 +25,10 @@ object SyncScheduler {
      * Foreground or widget-initiated refresh. Replaces nothing that is already running. Without a network the work waits
      * for one, so nothing claims to be syncing; a refresh the user asked for says why.
      */
-    fun syncNow(c: Context, userAsked: Boolean = false) {
+    fun syncNow(c: Context, userAsked: Boolean = false, replace: Boolean = false) {
         val repository = c.app().repository
-        if (hasNetwork(c)) repository.markQueued() else if (userAsked) repository.markOffline()
-        WorkManager.getInstance(c).enqueueUniqueWork("now", ExistingWorkPolicy.KEEP,
+        if (!hasNetwork(c) && (userAsked || repository.current() == null)) repository.markOffline()
+        WorkManager.getInstance(c).enqueueUniqueWork("now", if (replace) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP,
             OneTimeWorkRequestBuilder<SyncWorker>().setConstraints(net).build())
     }
 
@@ -55,6 +55,8 @@ class SyncWorker(context: Context, params: WorkerParameters) : Worker(context, p
         val app = applicationContext.app()
         val before = app.repository.current()
         val ok = app.repository.syncBlocking { isStopped }
+        if (!ok && (app.repository.state.value as? io.activitytape.widget.SyncState.Failed)?.kind in
+            setOf(io.activitytape.widget.data.SyncException.Kind.INVALID, io.activitytape.widget.data.SyncException.Kind.NOT_FOUND)) return Result.failure()
         if (!ok) return if (runAttemptCount < 3) Result.retry() else Result.failure()
         val after = app.repository.current()
         // Keep deepening history only while it is actually progressing.

@@ -30,14 +30,19 @@ private val DATE = DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH).withZone
 
 /** Learning progress read from the account's public Deep-ML repository (progress.json). Hidden when there is none. */
 @Composable
-fun TrailPage(learning: Learning?, today: java.time.LocalDate, repoSetting: String, login: String, bottomInset: Dp, onOpenSettings: () -> Unit) {
+fun TrailPage(learning: Learning?, today: java.time.LocalDate, repoSetting: String, login: String, bottomInset: Dp, stale: Boolean, sync: io.activitytape.widget.SyncState, onOpenSettings: () -> Unit) {
     val c = LocalColors.current
     if (learning == null || learning.items.isEmpty()) {
         Column(Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxWidth().clip(SheetTop).background(c.paper).padding(28.dp).padding(bottom = 40.dp)) {
                 Caps("TRAIL")
                 Spacer(Modifier.height(10.dp))
-                Txt("No learning trail found.", Type.headline(28.sp))
+                Txt(when {
+                    repoSetting.isBlank() -> "Trail is off."
+                    sync is io.activitytape.widget.SyncState.Running -> "Reading progress…"
+                    learning != null -> "No problems solved yet."
+                    else -> "Progress unavailable."
+                }, Type.headline(28.sp))
                 Spacer(Modifier.height(8.dp))
                 Txt("Punctum looks for a public repository named “${repoSetting.ifBlank { "deep-ml" }}” under $login with a progress.json file written by Deep-ML. When it exists, your solved problems appear here.", Type.body(), color = c.soft)
                 Spacer(Modifier.height(20.dp))
@@ -53,9 +58,10 @@ fun TrailPage(learning: Learning?, today: java.time.LocalDate, repoSetting: Stri
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = bottomInset + 28.dp)) {
         item {
             Column(Modifier.fillMaxWidth().clip(SheetTop).background(c.paper).padding(horizontal = 24.dp).padding(top = 22.dp, bottom = 8.dp)) {
+                if (stale) Caps("CACHED PROGRESS · REFRESH FAILED", color = c.accent)
                 Caps("TRAIL · ${learning.repo.uppercase()}")
                 Row(verticalAlignment = Alignment.Bottom) {
-                    Txt(stats.total.toString(), Type.numeral(with(androidx.compose.ui.platform.LocalDensity.current) { 120.dp.toSp() }))
+                    Txt(stats.total.toString(), Type.numeral(with(androidx.compose.ui.platform.LocalDensity.current) { (if (stats.total >= 1000) 58.dp else if (stats.total >= 100) 84.dp else 120.dp).toSp() }))
                     Spacer(Modifier.width(14.dp))
                     Column(Modifier.padding(bottom = 20.dp)) {
                         Caps("SOLVED", color = c.ink.copy(alpha = 0.8f))
@@ -88,9 +94,9 @@ fun TrailPage(learning: Learning?, today: java.time.LocalDate, repoSetting: Stri
             Section("TOPICS") { Column { stats.byCategory.take(6).forEach { (k, n) -> DotRow(k, n, stats.total) } } }
         }
         item { Column(Modifier.fillMaxWidth().background(c.paper).padding(horizontal = 24.dp).padding(top = 26.dp, bottom = 6.dp)) { Caps("RECENTLY SOLVED", size = 9.5.sp) } }
-        items(stats.items.take(12), key = { it.kind + it.title + it.solvedMs }) { it ->
-            Row(Modifier.fillMaxWidth().background(c.paper).pressable(enabled = it.url.isNotEmpty(), label = "${it.title}, ${it.difficulty}. Opens on Deep-ML.") { uri.openUri(it.url) }.padding(horizontal = 24.dp, vertical = 11.dp), verticalAlignment = Alignment.Top) {
-                Txt(DATE.format(Instant.ofEpochMilli(it.solvedMs)), Type.data(12.sp), Modifier.width(52.dp).padding(top = 2.dp), color = c.soft)
+        items(stats.items.take(12)) { it ->
+            Row(Modifier.fillMaxWidth().background(c.paper).pressable(enabled = safeLink(it.url, learning = true), label = "${it.title}, ${it.difficulty}. Opens on Deep-ML.") { uri.openExternal(it.url, learning = true) }.padding(horizontal = 24.dp, vertical = 11.dp), verticalAlignment = Alignment.Top) {
+                Txt(DATE.format(Instant.ofEpochMilli(it.solvedMs)), Type.data(12.sp), Modifier.widthIn(min = 52.dp).padding(top = 2.dp, end = 8.dp), color = c.soft)
                 Column(Modifier.weight(1f)) {
                     Caps("${it.kind} · ${it.difficulty}", color = c.accent, size = 9.sp)
                     Spacer(Modifier.height(2.dp)); Txt(it.title, Type.body(15.sp), maxLines = 2)
