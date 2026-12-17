@@ -114,6 +114,7 @@ class AppFlowTest {
         val until = System.currentTimeMillis() + PATIENCE
         while (System.currentTimeMillis() < until && ctx.app().settings.theme != "dark") Thread.sleep(150)
         assertEquals("dark", ctx.app().settings.theme)
+        assertNotNull("theme has not repainted", stable(By.pkg(pkg).desc("DARK, selected")))
         shot("app_settings_dark")
         device.pressBack()
         assertTrue(device.wait(Until.hasObject(By.pkg(pkg).descStartsWith("Commit tape")), PATIENCE))

@@ -8,6 +8,12 @@ High priority findings from reading include unguarded worker publication, delete
 
 ## Launcher follow-up
 
+On Android 14 the 2.0.1 to 2.1.0 update kept the snapshot and preferences byte-identical and the same Pixel Launcher binding. The foreground date advanced across a simulated IST midnight offline. A guest reboot restored the widget. Keyboard navigation selected Rhythm and TalkBack focus moved among controls. Speech was not recorded.
+
+Medium severity. Two instances exposed a stale Moss filter when switching to wallpaper. The new instance followed wallpaper and the reused one kept green paper. PunctumWidget and CommitRows now set explicit colour resources on every dynamic update. WidgetRenderTest reapplies both layouts to existing views. The signed build showed matching wallpaper colours and independent dates after resizing instance 4 from 368 to 176 dp wide. AppFlowTest waits for the selected theme before recording Settings.
+
+Medium severity. The overflow row had no action and could retain a recycled timestamp. CommitRows now clears the time and supplies a day URI. OpenLinkActivity routes it to the explicit MainActivity only. On a real 38-commit date, scrolling to “8 more” and tapping it opened all 38 on that date. Two added regression tests bring the expected instrumentation total to 26.
+
 On the first candidate, the Android 14 upgrade retained both file hashes and widget ID 2, but the launcher still said SYNCING after the old worker died. Store.kt now ignores the legacy deadline across process boundaries. WidgetAuditTest recreates Settings with a future persisted deadline. PunctumWidget.kt also chooses the next redraw from the earliest selection expiry and IST midnight. Delivery is inexact and can wait for the device to wake.
 
 ## File and interaction ledger

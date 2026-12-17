@@ -248,7 +248,7 @@ class PunctumWidget : AppWidgetProvider() {
                 if (Build.VERSION.SDK_INT >= 31) {
                     val b = RemoteViews.RemoteCollectionItems.Builder().setHasStableIds(true).setViewTypeCount(1)
                     commits.take(MAX_ROWS).forEach { b.addItem(it.epochMs xor it.key.hashCode().toLong(), CommitRows.row(c, it)) }
-                    if (commits.size > MAX_ROWS) b.addItem(Long.MIN_VALUE, CommitRows.more(c, commits.size - MAX_ROWS))
+                    if (commits.size > MAX_ROWS) b.addItem(Long.MIN_VALUE, CommitRows.more(c, commits.size - MAX_ROWS, m.selected))
                     rv.setRemoteAdapter(R.id.list, b.build())
                 } else {
                     @Suppress("DEPRECATION")
@@ -274,14 +274,17 @@ class PunctumWidget : AppWidgetProvider() {
             R.id.hit_20, R.id.hit_21, R.id.hit_22, R.id.hit_23, R.id.hit_24, R.id.hit_25, R.id.hit_26, R.id.hit_27, R.id.hit_28, R.id.hit_29)
 
         /**
-         * Wallpaper palette: do nothing, the layout's colour resources follow the system live.
+         * Reapply all colours. A launcher can reuse the same views after a fixed-to-wallpaper change.
          * Fixed palettes: override the tints with explicit light/dark values (the launcher picks per night mode on Android 12+).
          */
         fun applyPalette(c: Context, rv: RemoteViews) {
             val pal = Palettes.fixed(c.app().settings.palette)
-            val dynamic = pal == null
-            if (dynamic && Build.VERSION.SDK_INT >= 31) {
-                rv.setColorStateList(R.id.sync_spin, "setIndeterminateTintList", c.getColorStateList(R.color.pt_accent))
+            if (pal == null && Build.VERSION.SDK_INT >= 31) {
+                rv.setColor(R.id.layer_paper, "setColorFilter", R.color.pt_paper)
+                rv.setColor(R.id.layer_ink, "setColorFilter", R.color.pt_ink)
+                rv.setColor(R.id.layer_accent, "setColorFilter", R.color.pt_accent)
+                rv.setColor(R.id.list_empty, "setTextColor", R.color.pt_ink_soft)
+                rv.setColorStateList(R.id.sync_spin, "setIndeterminateTintList", R.color.pt_accent)
                 return
             }
             val p = pal ?: Palettes.EMBER
@@ -289,12 +292,14 @@ class PunctumWidget : AppWidgetProvider() {
                 rv.setColorInt(R.id.layer_paper, "setColorFilter", p.light.paper, p.dark.paper)
                 rv.setColorInt(R.id.layer_ink, "setColorFilter", p.light.ink, p.dark.ink)
                 rv.setColorInt(R.id.layer_accent, "setColorFilter", p.light.accent, p.dark.accent)
+                rv.setColorInt(R.id.list_empty, "setTextColor", p.light.ink, p.dark.ink)
                 rv.setColorStateList(R.id.sync_spin, "setIndeterminateTintList", ColorStateList.valueOf(p.light.accent), ColorStateList.valueOf(p.dark.accent))
             } else {
                 val h = if (nightNow(c)) p.dark else p.light
                 rv.setInt(R.id.layer_paper, "setColorFilter", h.paper)
                 rv.setInt(R.id.layer_ink, "setColorFilter", h.ink)
                 rv.setInt(R.id.layer_accent, "setColorFilter", h.accent)
+                rv.setTextColor(R.id.list_empty, h.ink)
             }
         }
     }

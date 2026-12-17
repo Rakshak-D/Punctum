@@ -106,6 +106,43 @@ class WidgetRenderTest {
         app.settings.palette = "wallpaper"
     }
 
+    @Test fun wallpaperReplacesFixedColoursOnReusedViews() {
+        val ctx = configured(false)
+        val commit = app.repository.current()!!.commits.first()
+        inst.runOnMainSync {
+            fun widget() = roundTrip(PunctumWidget.build(ctx, 1, 320f, 300f, PunctumWidget.model(ctx, 1)))
+            app.settings.palette = "moss"
+            val parent = FrameLayout(ctx)
+            val root = widget().apply(ctx, parent)
+            val row = roundTrip(CommitRows.row(ctx, commit)).apply(ctx, parent)
+            val repo = row.findViewById<android.widget.TextView>(R.id.row_repo)
+            assertEquals(Palettes.MOSS.light.accent, repo.currentTextColor)
+            app.settings.palette = Palettes.WALLPAPER
+            widget().reapply(ctx, root)
+            roundTrip(CommitRows.row(ctx, commit)).reapply(ctx, row)
+            if (android.os.Build.VERSION.SDK_INT >= 31) {
+                val paper = root.findViewById<android.widget.ImageView>(R.id.layer_paper)
+                val pixel = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+                Canvas(pixel).drawPaint(Paint().apply { color = Color.WHITE; colorFilter = paper.colorFilter })
+                assertEquals(ctx.getColor(R.color.pt_paper), pixel.getPixel(0, 0))
+                assertEquals(ctx.getColor(R.color.pt_accent), repo.currentTextColor)
+            } else assertEquals(Palettes.EMBER.light.accent, repo.currentTextColor)
+        }
+    }
+
+    @Test fun overflowRowDropsRecycledCommitDetails() {
+        app.store.write(TestData.snapshot(today, todayCount = 37))
+        val (_, host) = shoot("overflow", 320f, 300f, false)
+        inst.runOnMainSync {
+            val list = host.findViewById<ListView>(R.id.list)
+            val adapter = list.adapter
+            assertEquals(31, adapter.count)
+            val row = adapter.getView(30, adapter.getView(0, null, list), list)
+            assertEquals("", row.findViewById<android.widget.TextView>(R.id.row_time).text.toString())
+            assertEquals("7 more · open Punctum", row.findViewById<View>(R.id.row).contentDescription.toString())
+        }
+    }
+
     @Test fun inflatesWithRealControlsAndCorrectState() {
         val (_, host) = shoot("assert_wide", 320f, 300f, false)
         val a = Activity(app.repository.current()!!, today)
