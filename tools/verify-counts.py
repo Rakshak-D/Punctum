@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """Independent check of the numbers Punctum shows: pulls the same public commit search, buckets by IST day, prints the figures.
 
-    python tools/verify-counts.py Rakshak-D [today-IST YYYY-MM-DD]
+    python tools/verify-counts.py <github-login> [today-IST YYYY-MM-DD]
 
 Unauthenticated, read-only; the search API allows 10 requests a minute, so this pauses when asked to.
 """
 import json, sys, time, urllib.request, urllib.error
 from datetime import datetime, timedelta, timezone
 
-login = sys.argv[1] if len(sys.argv) > 1 else "Rakshak-D"
+login = sys.argv[1] if len(sys.argv) > 1 else sys.exit("usage: verify-counts.py <github-login> [today-IST YYYY-MM-DD]")
 IST = timezone(timedelta(hours=5, minutes=30))
 today = datetime.strptime(sys.argv[2], "%Y-%m-%d").date() if len(sys.argv) > 2 else datetime.now(IST).date()
 start = today - timedelta(days=29)

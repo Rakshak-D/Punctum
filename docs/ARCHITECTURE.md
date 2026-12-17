@@ -1,0 +1,91 @@
+# Architecture
+
+How Punctum is put together, and why. For install and usage see the [README](../README.md).
+
+## Layout
+
+```
+app/src/main/kotlin/io/activitytape/widget/
+  domain/   IST day model, windows, streaks, comparisons, insights. Pure Kotlin, unit-tested.
+  data/     GitHub client, sync engine, snapshot store, settings, Deep-ML progress.
+  work/     WorkManager scheduling and the sync policy.
+  widget/   RemoteViews provider, tape bitmap renderer, commit-list service.
+  ui/       Compose app: pages, tape scrubber, punched-hole controls.
+app/src/test/         JVM unit tests (sync, coverage, data, widget layout guard, domain).
+app/src/androidTest/  Widget render and audit tests, UiAutomator app flows. All offline, in a sandbox.
+tools/                Local toolchain, screenshots, frame-time and data-verification scripts.
+```
+
+The package id `io.activitytape.widget` predates the name Punctum and stays so installs upgrade in place.
+
+## Data model
+
+A **snapshot** is everything the app knows: commits, pull-request counts, optional learning progress, and the **verified interval** `coverageStart..coverageEnd`. Days are bucketed by author date in India Standard Time. It is stored as `snapshot.json` (atomic replace, previous valid copy kept as `.bak`) with settings in SharedPreferences. Backup is off.
+
+A day is **known** only inside the verified interval. Outside it the app shows unknown, never zero. This is the main rule behind the sync engine.
+
+### Sync
+
+GitHub commit search without a token allows ten requests a minute and returns at most 1000 results per query. The engine spends at most eight requests per sync and asks with timestamp-exact IST bounds (`author-date:2026-12-17T00:00:00+05:30..2026-12-17T23:59:59+05:30`), because a plain date is a UTC day.
+
+Each query is judged:
+
+| Outcome | When | Effect |
+|---|---|---|
+| complete | every result seen, total ≤ 1000 | the whole window becomes verified |
+| truncated | the 1000-result cap or the page limit cut it off | only the days newer than the oldest fetched commit are verified |
+| uncertain | `incomplete_results`, a total mismatch, duplicates, malformed rows | nothing in the window is newly verified; older knowledge is kept |
+
+1. **Recent window**: from three days before the verified end (or the last 30 days when there is none) to today. If it does not touch the existing interval, the interval restarts at the new window rather than claiming the gap between them. Old commits are kept, but outside the interval.
+2. **Backfill**: one 14-day chunk per sync, newest first, up to 180 days, extending the interval by whatever the chunk verified. A day too busy for any chunk to verify sets a history floor, so backfill stops instead of retrying forever.
+3. **Pull-request counts** run last, and keep their previous value when the budget is spent.
+
+### Sync policy
+
+`SyncPolicy.allows(syncHours, login, userAsked)`: nothing runs without an account; an explicit request always runs; everything else needs a sync interval above zero. App start, widget add or refresh, the midnight redraw, the periodic job and the backfill chain all go through it, so **manual** means manual.
+
+There is no built-in account. A first run shows a welcome page. Installs that predate this keep the account found in their stored snapshot.
+
+## Widget
+
+RemoteViews cannot draw custom shapes, fonts or transparency. The widget therefore renders three `ALPHA_8` bitmap masks (paper with real transparent holes, ink, accent), and the launcher tints them, so wallpaper colours and light/dark stay live. Compositions: strip, small, wide, tall, chosen from the size the launcher gives. Android 12+ supplies a size map so the launcher chooses; earlier versions get one render per orientation.
+
+- 30 column click targets select a day. The selection is per widget and expires after 20 minutes.
+- The tall layout has a commit list (`RemoteCollectionItems` on Android 12+, a `RemoteViewsService` before).
+- Bitmap memory is bounded: if the masks would exceed the launcher's limit the render scales down.
+- A redraw alarm fires at IST midnight so the day changes on time.
+
+## App
+
+Compose, with no stock Material controls: buttons, switches and chips are built from the same punched-hole vocabulary, which keeps touch targets at 48 dp or more.
+
+Anything that follows a finger (the selected index, the hero numeral, the date) is read in the draw phase, so a drag changes no composition state. Draw modifiers are `remember`ed with stable keys: a `drawWithCache` rebuilt from a fresh lambda every recomposition would rebuild its cache every time.
+
+## Design
+
+A printer's proof of a day's work: one sheet, a punched focusing slot, an off-centre figure. Ink on paper, with two accents; every other tone is the ink at some opacity.
+
+- Type: Fraunces (variable, optical size and softness) for figures and headlines, Instrument Sans for prose, JetBrains Mono tracked and upper-case for machine markings. The widget numerals are drawn into the bitmap so no launcher substitutes a font.
+- Palettes: ember (default), moss, signal, orchid and wallpaper (Android 12+ dynamic colour).
+- No score, achievement marks, shadows or extra gradients. Reduced motion (animator scale 0) is honoured; font scale is honoured up to 1.3× on the widget.
+- Considered and rejected: a contribution-grid clone (indistinguishable from GitHub's), ring charts (poor at 4 × 2), a card dashboard.
+
+## Performance
+
+Measured on an Android 14 emulator (host GPU, 1080 × 2400, 60 Hz) with `adb shell dumpsys gfxinfo … framestats` (`tools/frame-stats.py scrub|scroll`), on the minified release build, scrubbing the tape across fixture data in four runs of 120 frames. These are emulator figures, not a phone's. Total frame time includes waiting for vsync, so it sits near 17 ms however cheap the frame is.
+
+| Scrub, release build | 2.1.0 (3 repeats) | 2.2.0 (3 repeats) |
+|---|---|---|
+| Frame total p95 | 20.1 – 21.7 ms | 19.0 – 19.3 ms |
+| Main thread p95 / p99 | 4.4 – 4.8 / 11.0 – 16.4 ms | 3.9 – 4.4 / 8.1 – 13.7 ms |
+| Main thread max | 14.3 – 20.5 ms | 9.1 – 19.2 ms |
+
+The gain is small. On a **debug** build the same gesture showed one ~40–60 ms main-thread frame per swipe, when the selected day settled and about fourteen commit rows were recomposed and measured. Release builds (R8, no debug composition checks) do not show it, so that number says more about debug builds than about the app. Draw caches are now stable across recompositions, which is what the small release-build gain comes from.
+
+Nothing here supports a claim of a constant 60 FPS, and nothing was measured on a phone. A frame-time test in the instrumented suite asserts that scrubbing costs no more than about twice scrolling the same screen, and it fails when no frames were captured instead of passing on nothing.
+
+## Tests
+
+- **Unit (JVM)**: IST day grouping, windows, streaks, week comparison; the sync engine against a fake GitHub that honours the exact search syntax, including offline gaps, truncation, uncertain windows and backfill on a 45-commits-a-day account; snapshot persistence and legacy decoding; and a guard that every widget layout inflates through RemoteViews.
+- **Instrumented**: widget rendering at many sizes, palettes and states; a bound-widget audit (bitmap limit, midnight redraw, offline refresh, per-orientation renders); the manual-sync policy on the widget paths; app flows driven by UiAutomator. Each runs in a sandbox: an offline fake replaces GitHub, and the account, theme and data are restored afterwards.
+- `tools/verify-counts.py <login>` recomputes figures from the GitHub API for comparison with the app.
