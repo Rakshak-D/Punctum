@@ -10,4 +10,4 @@ for path in glob.glob(root + "/**/*.xml", recursive=True):
             failed += 1
             print("FAIL", tc.get("classname", "").split(".")[-1], tc.get("name"), "\n    ", (fl.get("message") or "")[:300])
 print(f"{total} tests, {failed} failed, {skipped} skipped")
-sys.exit(1 if failed else 0)
+sys.exit(1 if not total or failed or skipped else 0)

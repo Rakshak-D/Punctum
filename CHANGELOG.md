@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.4.0
+
+- Page through 180 days of tape, read the hour scale, return to today or open a date from the weekly comparison. Quiet days link to the last active day.
+- The tall widget keeps today’s count beside a historical reading. Earlier rows are labeled, and resizing keeps the selected date on paper. Preview all four sizes and restore individual hidden repositories.
+- Preserve partial days without converting them to exact counts. Validate new GitHub accounts and reject unrelated authors, out-of-range rows and inconsistent search pages.
+- Keep queued refreshes tied to the account and cache generation. Share indexing across widgets and the app, draw widgets away from the main thread and fall back to a reload control if a launcher rejects the artwork.
+- Pin the Gradle wrapper and check both lint variants in CI. The application ID and signing identity stay the same.
+
 ## 2.3.0
 
 **Fixed**

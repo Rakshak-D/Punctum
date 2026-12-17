@@ -89,4 +89,18 @@ class ManualSyncPolicyTest {
             assertEquals("a chosen account is never overwritten", "someone-else", fresh.login)
         } finally { prefs.edit().clear().commit(); dir.deleteRecursively() }
     }
+
+    @Test fun aQueuedRequestCannotCrossAnAccountReset() {
+        val old = app.settings.revision
+        app.settings.hiddenRepos = setOf("fixture/atlas")
+        app.settings.setWidgetDay(997, Ist.today().minusDays(2), System.currentTimeMillis())
+        app.settings.invalidate("other", null)
+        assertFalse(app.repository.syncBlocking(old))
+        assertNull(app.repository.current())
+        assertTrue(app.settings.hiddenRepos.isEmpty())
+        assertTrue(app.settings.learningRepo.isEmpty())
+        assertNull(app.settings.widgetDay(997))
+        SyncScheduler.backfillLater(ctx, true, old)
+        assertEquals(0, pending("backfill"))
+    }
 }

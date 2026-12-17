@@ -19,6 +19,7 @@ class FakeGitHub(val server: MutableList<Commit>, var remaining: Int = 10) : Htt
         failWith?.let { return HttpResult(it, "{}", mapOf("x-ratelimit-remaining" to "0", "x-ratelimit-reset" to ((System.currentTimeMillis() / 1000) + 3600).toString())) }
         val q = URLDecoder.decode(url.substringAfter("q=").substringBefore('&'), "UTF-8")
         return when {
+            url.endsWith("/users/me") -> HttpResult(200, """{"login":"me"}""", emptyMap())
             url.contains("/search/commits") -> {
                 // The app asks for exact IST day bounds; anything else would fetch neighbouring days and must fail loudly here.
                 val r = Regex("author-date:(\\d{4}-\\d{2}-\\d{2})T00:00:00\\+05:30\\.\\.(\\d{4}-\\d{2}-\\d{2})T23:59:59\\+05:30").find(q)!!
@@ -27,7 +28,7 @@ class FakeGitHub(val server: MutableList<Commit>, var remaining: Int = 10) : Htt
                 val page = Regex("[&?]page=(\\d+)").find(url)!!.groupValues[1].toInt()
                 // Like the real endpoint: the true total is reported, but only the newest 1000 can be paged through.
                 val items = JSONArray(); hits.take(1000).drop((page - 1) * 100).take(100).forEach {
-                    items.put(JSONObject().put("sha", it.sha).put("html_url", it.url)
+                    items.put(JSONObject().put("author", JSONObject().put("login", "me")).put("sha", it.sha).put("html_url", it.url)
                         .put("commit", JSONObject().put("message", it.message + "\n\nbody").put("author", JSONObject().put("date", Instant.ofEpochMilli(it.epochMs).toString())))
                         .put("repository", JSONObject().put("full_name", it.repo)))
                 }

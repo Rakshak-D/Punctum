@@ -3,7 +3,7 @@
 
     python tools/frame-stats.py scrub|scroll|reader [runs]
 
-Needs one device with the app installed and showing the Tape page (see tools/seed-fixture.ps1). Reports, per run, the
+Needs one device with the app installed and showing the Tape page. Reports, per run, the
 total time of each frame and the part spent on the app's main thread (input handling through issuing draw commands).
 The emulator's GPU is not a phone's, so the main-thread column is the one to compare between builds.
 """
@@ -38,7 +38,8 @@ def scenario(name):
     w, h = [int(x) for x in sh("wm", "size").split(":")[-1].strip().split("x")]
     if name == "scrub":      # across the 30-day tape, both ways, at finger speed
         y = int(h * 0.48)
-        for i in range(8): swipe(950, y, 120, y, 420) if i % 2 == 0 else swipe(120, y, 950, y, 420)
+        left, right = round(w * 120 / 1080), round(w * 950 / 1080)
+        for i in range(8): swipe(right, y, left, y, 420) if i % 2 == 0 else swipe(left, y, right, y, 420)
     elif name == "scroll":
         for i in range(4): swipe(w // 2, int(h * .8), w // 2, int(h * .3), 300); swipe(w // 2, int(h * .3), w // 2, int(h * .8), 300)
     elif name == "reader":   # open and close the day reader, change interval

@@ -21,7 +21,7 @@ class CommitListService : RemoteViewsService() {
             override fun onDataSetChanged() {
                 val snap = applicationContext.app().repository.current()
                 val today = Ist.today()
-                val a = snap?.let { Activity(it.without(applicationContext.app().settings.hiddenRepos), today) }
+                val a = snap?.let { applicationContext.app().repository.indexed(it, applicationContext.app().settings.hiddenRepos, today) }
                 val shown = PunctumWidget.listFor(a, PunctumWidget.selectedDay(applicationContext, id, today))
                 rows = shown.commits; earlierFrom = if (shown.earlier) a else null
             }

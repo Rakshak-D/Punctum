@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Punctum</string>
-    <string name="widget_description">Your GitHub commits as a strip of punched tape. Every commit is a hole; your wallpaper shows through.</string>
+    <string name="widget_description">Your GitHub commits as a strip of punched tape. Each hole marks a three-hour interval with commits.</string>
+    <string name="widget_retry">Open Punctum to reload the tape</string>
 </resources>

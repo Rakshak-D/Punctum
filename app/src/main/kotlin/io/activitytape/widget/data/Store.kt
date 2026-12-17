@@ -21,6 +21,7 @@ object SnapshotJson {
         val o = JSONObject().put("v", 2).put("login", s.login).put("fetched", s.fetchedMs).put("coverage", s.coverageStart.toString())
             .put("reposFetched", s.reposFetchedMs).put("learningStale", s.learningStale)
             .put("partial", s.partial).put("end", s.coverageEnd.toString()).put("commits", cs).put("repos", rs)
+        o.put("samples", JSONArray(s.sampledDays.map { it.toString() })).put("pullsStale", s.pullsStale)
         s.historyFloor?.let { o.put("floor", it.toString()) }
         s.pulls?.let { o.put("pulls", JSONObject().put("open", it.open).put("merged30", it.merged30)) }
         s.learning?.let { l ->
@@ -45,9 +46,13 @@ object SnapshotJson {
         // Files from before verified intervals existed: a partial sync verified nothing, any other verified up to its own day.
         val end = o.optString("end").takeIf { it.isNotEmpty() }?.let(LocalDate::parse)
             ?: if (partial) start.minusDays(1) else Ist.day(o.getLong("fetched"))
+        val samples = o.optJSONArray("samples")?.let { a -> List(a.length()) { LocalDate.parse(a.getString(it)) }.toSet() }
+            ?: if (partial) commits.map { it.day }.filter { it == start.minusDays(1) || it > end }.toSet() else emptySet()
+        require(Settings.validLogin(o.getString("login")))
         return Snapshot(o.getString("login"), o.getLong("fetched"), commits.distinctBy { it.key }.sortedByDescending { it.epochMs }, start,
             o.optJSONObject("pulls")?.let { Pulls(it.getInt("open"), it.getInt("merged30")) }, repos, learning, partial,
-            o.optLong("reposFetched"), o.optBoolean("learningStale"), end, o.optString("floor").takeIf { it.isNotEmpty() }?.let(LocalDate::parse))
+            o.optLong("reposFetched"), o.optBoolean("learningStale"), end, o.optString("floor").takeIf { it.isNotEmpty() }?.let(LocalDate::parse),
+            samples, o.optBoolean("pullsStale"))
     }
 }
 
@@ -59,6 +64,25 @@ class Settings(private val p: SharedPreferences) {
     var login: String
         get() = p.getString("login", "") ?: ""
         set(v) { p.edit { putString("login", v) } }
+    val revision: Long get() = p.getLong("revision", 0L)
+
+    /** A queued request belongs to exactly one account and cache generation, even across restarts. */
+    fun invalidate(login: String?, learningRepo: String?) {
+        val selections = p.all.keys.filter { it.startsWith("wday") }
+        p.edit(commit = true) {
+            putLong("revision", revision + 1)
+            if (learningRepo == null) selections.forEach { remove(it) }
+            if (login != null) {
+                putString("login", login)
+                remove("hidden_repos")
+                putString("learning_repo", "")
+            }
+            if (learningRepo != null) putString("learning_repo", learningRepo.trim())
+            remove("last_error")
+            remove("last_error_kind")
+        }
+    }
+
     val hasLogin: Boolean get() = p.contains("login")
     /** "system" | "light" | "dark" */
     var theme: String get() = p.getString("theme", "system") ?: "system"; set(v) { p.edit { putString("theme", v) } }

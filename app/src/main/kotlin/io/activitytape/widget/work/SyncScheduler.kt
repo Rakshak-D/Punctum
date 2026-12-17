@@ -24,6 +24,14 @@ object SyncPolicy {
  */
 object SyncScheduler {
     private const val KEY_USER = "user"
+    private const val KEY_REVISION = "revision"
+
+    fun cancelPending(c: Context) {
+        val wm = WorkManager.getInstance(c)
+        wm.cancelUniqueWork("now")
+        wm.cancelUniqueWork("backfill")
+    }
+
     private val net = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
 
     fun ensurePeriodic(c: Context) {
@@ -47,8 +55,8 @@ object SyncScheduler {
         if (!SyncPolicy.allows(app.settings.syncHours, app.settings.login, userAsked)) return
         val repository = app.repository
         if (!hasNetwork(c) && (userAsked || repository.current() == null)) repository.markOffline()
-        WorkManager.getInstance(c).enqueueUniqueWork("now", if (replace) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP,
-            OneTimeWorkRequestBuilder<SyncWorker>().setConstraints(net).setInputData(workDataOf(KEY_USER to userAsked)).build())
+        WorkManager.getInstance(c).enqueueUniqueWork("now", if (replace || userAsked) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP,
+            OneTimeWorkRequestBuilder<SyncWorker>().setConstraints(net).setInputData(workDataOf(KEY_USER to userAsked, KEY_REVISION to app.settings.revision)).build())
     }
 
     /**
@@ -63,12 +71,19 @@ object SyncScheduler {
     }
 
     /** Follow-up that deepens history one chunk at a time, outside the search rate-limit window. */
-    internal fun backfillLater(c: Context, userAsked: Boolean) {
+    internal fun backfillLater(c: Context, userAsked: Boolean, revision: Long = c.app().settings.revision) {
+        val app = c.app()
+        if (revision != app.settings.revision) return
         if (!userAsked && !automaticAllowed(c)) return
         WorkManager.getInstance(c).enqueueUniqueWork("backfill", ExistingWorkPolicy.REPLACE,
             OneTimeWorkRequestBuilder<SyncWorker>().setInitialDelay(75, TimeUnit.SECONDS).setConstraints(net)
-                .setInputData(workDataOf(KEY_USER to userAsked)).build())
+                .setInputData(workDataOf(KEY_USER to userAsked, KEY_REVISION to revision)).build())
     }
+
+    internal fun revision(params: WorkerParameters, current: Long): Long =
+        if (KEY_USER in params.inputData.keyValueMap)
+            params.inputData.getLong(KEY_REVISION, 0L)
+        else current // A periodic job always follows the current account.
 
     internal fun userAsked(params: WorkerParameters) = params.inputData.getBoolean(KEY_USER, false)
 }
@@ -79,8 +94,13 @@ class SyncWorker(context: Context, private val params: WorkerParameters) : Worke
         val userAsked = SyncScheduler.userAsked(params)
         // Work queued under another policy can still be waiting when the policy changes.
         if (!userAsked && !SyncScheduler.automaticAllowed(applicationContext)) return Result.success()
+        val revision = SyncScheduler.revision(params, app.settings.revision)
+        fun obsolete() = isStopped || revision != app.settings.revision ||
+            (!userAsked && !SyncScheduler.automaticAllowed(applicationContext))
+        if (obsolete()) return Result.success()
         val before = app.repository.current()
-        val ok = app.repository.syncBlocking { isStopped }
+        val ok = app.repository.syncBlocking(revision, ::obsolete)
+        if (obsolete()) return Result.success()
         val failure = app.repository.state.value as? SyncState.Failed
         if (!ok && failure?.kind in setOf(SyncException.Kind.INVALID, SyncException.Kind.NOT_FOUND)) return Result.failure()
         if (!ok) return if (runAttemptCount < 3) Result.retry() else Result.failure()
@@ -88,7 +108,7 @@ class SyncWorker(context: Context, private val params: WorkerParameters) : Worke
         // Keep deepening history only while it is actually progressing. A refresh the person asked for in manual mode
         // finishes its own backfill; nothing else does.
         if (SyncEngine.needsBackfill(after, Ist.today()) && after?.coverageStart != before?.coverageStart &&
-            (userAsked || SyncScheduler.automaticAllowed(applicationContext))) SyncScheduler.backfillLater(applicationContext, userAsked)
+            (userAsked || SyncScheduler.automaticAllowed(applicationContext))) SyncScheduler.backfillLater(applicationContext, userAsked, revision)
         return Result.success()
     }
 }

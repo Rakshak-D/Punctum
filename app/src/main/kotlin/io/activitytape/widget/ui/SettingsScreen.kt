@@ -66,11 +66,11 @@ fun SettingsScreen(prefs: Prefs, sync: SyncState, snapshot: Snapshot?, activity:
             Row(verticalAlignment = Alignment.CenterVertically) {
                 PunchButton("SWITCH", enabled = !name.equals(prefs.login, true) && valid, filled = !name.equals(prefs.login, true) && valid) { if (valid && name != prefs.login) actions.onLogin(name) }
                 Spacer(Modifier.width(14.dp))
-                Txt(if (!valid && name.isNotEmpty()) "Letters, digits and single hyphens only." else "Public, read-only. No sign-in and no token.", Type.data(11.sp), Modifier.weight(1f), color = if (!valid && name.isNotEmpty()) c.accent else c.soft)
+                Txt(if (!valid && name.isNotEmpty()) "Letters, digits and single hyphens only." else "Public activity only. Switching clears filters and Trail.", Type.data(11.sp), Modifier.weight(1f), color = if (!valid && name.isNotEmpty()) c.accent else c.soft)
             }
             // ---------------------------------------------------------------- appearance
-            Group("LOOK")
-            WidgetPreview(activity, prefs)
+            Spacer(Modifier.height(12.dp))
+            WidgetPreview(activity, prefs, sync)
             Spacer(Modifier.height(18.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 for ((id, label) in listOf("system" to "SYSTEM", "light" to "LIGHT", "dark" to "DARK")) AppearanceCard(id, label, prefs.theme == id, prefs, Modifier.weight(1f)) { actions.onTheme(id) }
@@ -98,14 +98,14 @@ fun SettingsScreen(prefs: Prefs, sync: SyncState, snapshot: Snapshot?, activity:
                     sync is SyncState.Running -> "Syncing now…"
                     sync is SyncState.Failed -> "Last attempt failed: ${sync.message}"
                     snapshot == null -> "Not synced yet."
-                    else -> "Last synced ${HM.format(Instant.ofEpochMilli(snapshot.fetchedMs))} IST · ${spokenCount(snapshot.commits.size.toString())} indexed"
+                    else -> (if (snapshot.partial) "Partial sync " else "Last synced ") + "${HM.format(Instant.ofEpochMilli(snapshot.fetchedMs))} IST · ${spokenCount(snapshot.commits.size.toString())} indexed"
                 }, Type.data(11.5.sp), Modifier.weight(1f), color = if (sync is SyncState.Failed) c.accent else c.soft)
-                PunchButton("SYNC NOW", filled = false, enabled = sync !is SyncState.Running) { actions.onSyncNow() }
+                PunchButton("SYNC NOW", filled = false, enabled = prefs.login.isNotEmpty() && sync !is SyncState.Running) { actions.onSyncNow() }
             }
             // ---------------------------------------------------------------- data
             Group("DATA")
             Caps("LEARNING REPOSITORY (DEEP-ML)", size = 9.sp); Spacer(Modifier.height(6.dp))
-            var repo by remember(prefs.learningRepo) { mutableStateOf(prefs.learningRepo) }
+            var repo by remember(prefs.login, prefs.learningRepo) { mutableStateOf(prefs.learningRepo) }
             val validRepo = repo.isBlank() || (repo !in setOf(".", "..") && repo.matches(Regex("[A-Za-z0-9_.-]{1,100}")))
             Field(repo, { repo = it.trim() }, "Repository name", validRepo)
             Txt(if (validRepo) "Leave blank to turn off Trail." else "Enter the repository name without the owner or URL.", Type.data(11.sp), color = if (validRepo) c.soft else c.accent)

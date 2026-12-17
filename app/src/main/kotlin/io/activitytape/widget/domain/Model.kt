@@ -59,6 +59,9 @@ data class Snapshot(
     val coverageEnd: LocalDate = Ist.day(fetchedMs),
     /** A day too busy to retrieve completely. History is not extended past it. */
     val historyFloor: LocalDate? = null,
+    /** Unverified days with rows actually returned, distinct from disconnected cache islands. */
+    val sampledDays: Set<LocalDate> = emptySet(),
+    val pullsStale: Boolean = false,
 ) {
     /** Days after [coverageEnd], and before [coverageStart], are unknown, not quiet. */
     fun verified(d: LocalDate) = !d.isBefore(coverageStart) && !d.isAfter(coverageEnd)

@@ -18,7 +18,7 @@ adb shell settings put global animator_duration_scale 0
 # Automated-test images switch drawing off; the frame-time test needs real frames. No effect on other images.
 adb shell setprop debug.hwui.drawing_enabled 1
 
-gradle --no-daemon --console=plain :app:connectedDebugAndroidTest \
+./gradlew --no-daemon --console=plain :app:connectedDebugAndroidTest \
   -Pandroid.injected.androidTest.leaveApksInstalledAfterRun=true 2>&1 | tee instrumented.log
 status=${PIPESTATUS[0]}
 

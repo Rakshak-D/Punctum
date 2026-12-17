@@ -5,8 +5,9 @@ Bug reports and focused pull requests are welcome. Punctum is a small, opinionat
 ## Before you send a change
 
 ```sh
-gradle :app:testDebugUnitTest :app:lintRelease
-gradle :app:connectedDebugAndroidTest   # emulator; widget and app flows
+./gradlew :app:testDebugUnitTest :app:lintDebug :app:lintRelease :app:assembleRelease
+./gradlew :app:connectedDebugAndroidTest   # disposable emulator only
+python tools/check-instrumented.py
 ```
 
 - A bug fix comes with a test that fails without it.
@@ -17,7 +18,7 @@ gradle :app:connectedDebugAndroidTest   # emulator; widget and app flows
 
 ## Where things are
 
-[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) explains the data model, the sync rules and the widget. The one rule worth knowing before touching sync: a day outside the verified interval is **unknown**, never zero.
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) explains the data model, the sync rules and the widget. The one rule worth knowing before touching sync: a day outside the verified interval shows a partial reading or a dash, never zero. Check [the design brief](DESIGN.md) before changing paper or typography.
 
 ## Pull requests
 

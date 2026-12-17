@@ -104,6 +104,14 @@ class AppFlowTest {
         shot("app_tape_scrubbed")
     }
 
+    @Test fun olderTapeAndReturnKeepTheLabelAndColumnTogether() {
+        stable(By.pkg(pkg).desc("Previous 30 days"))!!.click()
+        val past = today.minusDays(30).format(java.time.format.DateTimeFormatter.ofPattern("EEEE d MMMM", java.util.Locale.ENGLISH))
+        assertNotNull(stable(By.pkg(pkg).descContains("Selected $past:")))
+        stable(By.pkg(pkg).desc("Return to today"))!!.click()
+        assertNotNull(stable(By.pkg(pkg).descContains(": 14 commits")))
+    }
+
     @Test fun everyTabOpensWithItsOwnContent() {
         for ((tab, marker) in listOf("RHYTHM" to "EVERY HOUR, EVERY WEEKDAY", "REPOS" to "REPOSITORIES ·", "TRAIL" to "TRAIL ·", "TAPE" to "COMMITS")) {
             device.findObject(By.pkg(pkg).descStartsWith("$tab tab")).click()
@@ -152,6 +160,9 @@ class AppFlowTest {
         val gone = device.wait(Until.gone(By.pkg(pkg).descContains("atlas, ")), PATIENCE)
         shot("app_repo_hidden")
         assertTrue("atlas still listed after hiding", gone)
+        stable(By.pkg(pkg).desc("Restore fixture/atlas"))!!.click()
+        assertNotNull(stable(By.pkg(pkg).descContains("atlas, ")))
+        assertFalse(ctx.app().settings.hiddenRepos.contains("fixture/atlas"))
     }
 
     /**

@@ -1,27 +1,25 @@
 .gradle/
 .gradle-local/
+.kotlin/
+.toolchain/
 local.properties
 **/build/
-*.jks
-*.keystore
+__pycache__/
 
-
-# Local copies of built APKs
+# Local qualification and release artifacts
 APK/
 APK-v*/
-
-.toolchain/
-.gradle/
-build/
-app/build/
-local.properties
 shots/
+*.apk
+*.aab
+*.bundle
+*.apks
+*.log
 
-# Release signing material never enters the repository
+# Signing material
 signing/
 *.jks
 *.keystore
 *.p12
 secrets.ps1
 *.jks.b64
-__pycache__/

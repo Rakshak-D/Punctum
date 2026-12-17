@@ -33,17 +33,8 @@ import androidx.compose.foundation.text.BasicText
 import android.view.HapticFeedbackConstants
 import kotlin.math.*
 
-/** The colour behind the paper: three soft radial lights of the palette on a dark or warm base. */
-fun Modifier.aurora(c: PunctumColors): Modifier = drawBehind {
-    drawRect(c.backdropBase)
-    val a = if (c.dark) 0.78f else 0.92f
-    fun light(color: Color, cx: Float, cy: Float, r: Float) =
-        drawRect(Brush.radialGradient(listOf(color.copy(alpha = a), color.copy(alpha = 0f)), Offset(size.width * cx, size.height * cy), size.width * r))
-    light(c.accent, 0.08f, 0.20f, 1.05f)
-    light(c.accent2, 0.98f, 0.38f, 0.95f)
-    light(lerp(c.accent, c.accent2, 0.5f), 0.25f, 0.92f, 1.0f)
-    drawRect(Brush.verticalGradient(listOf(c.backdropBase.copy(alpha = 0.46f), Color.Transparent), endY = 280.dp.toPx()))
-}
+/** The reverse of the sheet is visible through every punched track. */
+fun Modifier.readingDesk(c: PunctumColors): Modifier = background(c.desk)
 
 /** Press feedback that never changes layout: a tiny scale and a dim. */
 @Composable
@@ -121,11 +112,10 @@ fun PunchToggle(checked: Boolean, label: String, onChange: (Boolean) -> Unit) {
 @Composable
 fun Choice(label: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val c = LocalColors.current
-    val shape = RoundedCornerShape(50)
+    val shape = RoundedCornerShape(28.dp)
     Box(
         modifier.heightIn(min = 48.dp).semantics { this.selected = selected }.clip(shape)
             .background(if (selected) c.ink else Color.Transparent)
-            .border(1.dp, if (selected) c.ink else c.ink.copy(alpha = 0.28f), shape)
             .pressable(role = Role.RadioButton, label = label + if (selected) ", selected" else "", onClick = onClick)
             .padding(horizontal = 16.dp),
         contentAlignment = Alignment.Center,
@@ -182,7 +172,7 @@ fun PaperLayer(modifier: Modifier = Modifier, build: DrawScope.() -> Unit = {}, 
     val c = LocalColors.current
     androidx.compose.foundation.layout.Spacer(modifier.drawWithCache {
         val bmp = paperWithHoles(c.paper, build)
-        onDrawWithContent { drawImage(bmp); overlay?.invoke(this) }
+        onDrawWithContent { if (c.dark) drawRect(c.ink); drawImage(bmp); overlay?.invoke(this) }
     })
 }
 
