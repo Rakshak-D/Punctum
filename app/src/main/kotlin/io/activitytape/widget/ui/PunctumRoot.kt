@@ -36,34 +36,39 @@ fun PunctumRoot(vm: MainViewModel, requestedDay: LocalDate?, onDayConsumed: () -
     val reduce = LocalReduceMotion.current
     val sync by vm.sync.collectAsState()
     val arrivals by vm.arrivals.collectAsState()
-    val snapshot by vm.snapshot.collectAsState()
+    val stored by vm.snapshot.collectAsState()
+    val snapshot = stored?.takeIf { it.login.equals(prefs.login, true) }
+    var reading by rememberSaveable { mutableIntStateOf(0) }
     val c = LocalColors.current
 
     // Trail only exists for someone whose Deep-ML progress file was found.
     val learning = snapshot?.learningFor(prefs.login, prefs.learningRepo)?.takeIf { it.items.isNotEmpty() }
-    val tabs = if (learning != null) CORE_TABS + "TRAIL" else CORE_TABS
+    val tabs = if (prefs.login.isEmpty()) listOf("TAPE") else if (learning != null) CORE_TABS + "TRAIL" else CORE_TABS
     val pager = rememberPagerState { tabs.size }
+    LaunchedEffect(tabs.size) {
+        if (pager.currentPage > tabs.lastIndex) pager.scrollToPage(tabs.lastIndex)
+    }
     val scope = rememberCoroutineScope()
     var selectedEpoch by rememberSaveable(prefs.login) { mutableStateOf<Long?>(null) }
     var settingsOpen by rememberSaveable { mutableStateOf(false) }
     val today = activity?.today ?: Ist.today()
-    val selected = selectedEpoch?.let(LocalDate::ofEpochDay)?.takeIf { it in today.minusDays(89)..today } ?: today
+    val selected = selectedEpoch?.let(LocalDate::ofEpochDay)?.takeIf { it in today.minusDays(179)..today } ?: today
 
-    LaunchedEffect(requestedDay) { requestedDay?.let { selectedEpoch = it.takeUnless { date -> date == today }?.toEpochDay(); pager.scrollToPage(0); settingsOpen = false; onDayConsumed() } }
+    LaunchedEffect(requestedDay) { requestedDay?.let { reading++; selectedEpoch = it.takeUnless { date -> date == today }?.toEpochDay(); pager.scrollToPage(0); settingsOpen = false; onDayConsumed() } }
 
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding().coerceAtLeast(24.dp)
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
-    Box(Modifier.fillMaxSize().aurora(c)) {
-        Column(Modifier.fillMaxSize().padding(top = top)) {
-            Header(tabs, sync, pager.currentPage, { pager.currentPageOffsetFraction }, onTab = { scope.launch { if (reduce) pager.scrollToPage(it) else pager.animateScrollToPage(it) } }, onSync = vm::syncNow, onSettings = { settingsOpen = true })
+    Box(Modifier.fillMaxSize().readingDesk(c).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)), contentAlignment = Alignment.TopCenter) {
+        Column(Modifier.widthIn(max = 680.dp).fillMaxSize().padding(top = top)) {
+            Header(prefs.login, tabs, sync, pager.currentPage, { pager.currentPageOffsetFraction }, onTab = { scope.launch { if (reduce) pager.scrollToPage(it) else pager.animateScrollToPage(it) } }, onSync = vm::syncNow, onSettings = { settingsOpen = true })
             HorizontalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1, key = { it }) { page ->
                 Box(Modifier.padding(horizontal = 12.dp)) {
                     when (page) {
-                        0 -> TapePage(activity, sync, prefs.login, selected, arrivals, { selectedEpoch = it.takeUnless { date -> date == today }?.toEpochDay() }, vm::syncNow, bottom, vm::setLogin, prefs.syncHours == 0)
-                        1 -> RhythmPage(activity, bottom) { day -> selectedEpoch = day.takeUnless { it == today }?.toEpochDay(); scope.launch { if (reduce) pager.scrollToPage(0) else pager.animateScrollToPage(0) } }
-                        2 -> ReposPage(activity, prefs.hidden.size, vm::toggleRepo, vm::showAllRepos, bottom)
-                        else -> if (learning != null) TrailPage(learning, today, bottom, snapshot?.learningStale == true)
+                        0 -> key(prefs.login, reading) { TapePage(activity, sync, prefs.login, selected, arrivals, { selectedEpoch = it.takeUnless { date -> date == today }?.toEpochDay() }, vm::syncNow, bottom, vm::setLogin, prefs.syncHours == 0, prefs.hidden.size) }
+                        1 -> RhythmPage(activity, bottom) { day -> reading++; selectedEpoch = day.takeUnless { it == today }?.toEpochDay(); scope.launch { if (reduce) pager.scrollToPage(0) else pager.animateScrollToPage(0) } }
+                        2 -> ReposPage(activity, prefs.hidden, vm::toggleRepo, vm::showAllRepos, bottom)
+                        else -> if (learning != null) TrailPage(learning, today, bottom, snapshot.learningStale)
                     }
                 }
             }
@@ -80,31 +85,46 @@ fun PunctumRoot(vm: MainViewModel, requestedDay: LocalDate?, onDayConsumed: () -
 }
 
 @Composable
-private fun Header(tabs: List<String>, sync: SyncState, page: Int, offset: () -> Float, onTab: (Int) -> Unit, onSync: () -> Unit, onSettings: () -> Unit) {
+private fun Header(login: String, tabs: List<String>, sync: SyncState, page: Int, offset: () -> Float, onTab: (Int) -> Unit, onSync: () -> Unit, onSettings: () -> Unit) {
     val c = LocalColors.current
-    val onAurora = if (c.dark) androidx.compose.ui.graphics.Color(0xFFF4F0EA) else androidx.compose.ui.graphics.Color(0xFF14120F)
+    val reverse = c.reverse
+    val height = androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.height
+    val compact = height in 1 until with(LocalDensity.current) { 500.dp.roundToPx() }
     Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
         Row(Modifier.fillMaxWidth().padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Txt("punctum", Type.headline(26.sp), Modifier.weight(1f), color = onAurora)
-            SyncGlyph(sync, onAurora, onSync)
+            if (compact && tabs.size > 1) {
+                tabs.forEachIndexed { i, label ->
+                    Box(Modifier.weight(1f).heightIn(min = 48.dp).semantics { selected = i == page }
+                        .pressable(role = Role.Tab, label = "$label tab${if (i == page) ", selected" else ""}") { onTab(i) },
+                        contentAlignment = Alignment.Center) {
+                        Caps(label, color = reverse.copy(alpha = if (i == page) 1f else 0.68f))
+                    }
+                }
+            } else {
+                Txt("punctum", Type.headline(28.sp), color = reverse, maxLines = 1)
+                Txt(if (login.isBlank()) "" else "@$login", Type.data(11.sp),
+                    Modifier.weight(1f).padding(start = 12.dp, top = 6.dp), color = reverse.copy(alpha = 0.78f), maxLines = 1)
+            }
+            if (login.isNotEmpty()) SyncGlyph(sync, reverse, onSync)
             Box(Modifier.size(48.dp).pressable(label = "Settings", onClick = onSettings), contentAlignment = Alignment.Center) {
-                Canvas(Modifier.size(20.dp)) { for (i in 0..2) drawCircle(onAurora, 2.2.dp.toPx(), Offset(size.width / 2, size.height * (0.15f + 0.35f * i))) }
+                Canvas(Modifier.size(20.dp)) { for (i in 0..2) drawCircle(reverse, 2.2.dp.toPx(), Offset(size.width / 2, size.height * (0.15f + 0.35f * i))) }
             }
         }
+        if (compact || tabs.size == 1) return@Column
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
             tabs.forEachIndexed { i, label ->
                 Box(Modifier.weight(1f).heightIn(min = 48.dp).semantics { selected = i == page }.pressable(role = Role.Tab, label = "$label tab${if (i == page) ", selected" else ""}") { onTab(i) }, contentAlignment = Alignment.Center) {
-                    Caps(label, color = onAurora.copy(alpha = if (i == page) 1f else 0.86f), size = 10.5.sp)
+                    Caps(label, color = reverse.copy(alpha = if (i == page) 1f else 0.86f), size = 10.5.sp)
                 }
             }
         }
         // the indicator: four slots, one of them punched, sliding with the pager
         Canvas(Modifier.fillMaxWidth().height(14.dp).padding(horizontal = 4.dp)) {
             val w = size.width / tabs.size
-            for (i in tabs.indices) drawCircle(onAurora.copy(alpha = 0.35f), 1.6.dp.toPx(), Offset(w * (i + 0.5f), size.height / 2))
+            for (i in tabs.indices) drawCircle(reverse.copy(alpha = 0.35f), 1.6.dp.toPx(), Offset(w * (i + 0.5f), size.height / 2))
             // The reader's pawl: it points up at the page it is on and moves with the pager under the finger.
             val x = w * (page + offset() + 0.5f); val h = 6.dp.toPx(); val half = h * 0.78f; val y = size.height / 2 - 1.dp.toPx()
-            drawPath(androidx.compose.ui.graphics.Path().apply { moveTo(x, y - h / 2); lineTo(x - half, y + h / 2); lineTo(x + half, y + h / 2); close() }, onAurora)
+            drawPath(androidx.compose.ui.graphics.Path().apply { moveTo(x, y - h / 2); lineTo(x - half, y + h / 2); lineTo(x + half, y + h / 2); close() }, reverse)
         }
         Spacer(Modifier.height(10.dp))
     }
@@ -112,13 +132,13 @@ private fun Header(tabs: List<String>, sync: SyncState, page: Int, offset: () ->
 
 @Composable
 private fun SyncGlyph(sync: SyncState, tint: androidx.compose.ui.graphics.Color, onClick: () -> Unit) {
-    val c = LocalColors.current; val reduce = LocalReduceMotion.current
+    val reduce = LocalReduceMotion.current
     val running = sync is SyncState.Running
     val angle = if (running && !reduce) rememberInfiniteTransition(label = "spin").animateFloat(0f, 360f, infiniteRepeatable(tween(900, easing = LinearEasing)), label = "a").value else 0f
     val desc = when (sync) { is SyncState.Running -> "Syncing"; is SyncState.Failed -> "Sync failed. Tap to retry."; else -> "Sync now" }
     Box(Modifier.size(48.dp).pressable(enabled = !running, label = desc, onClick = onClick), contentAlignment = Alignment.Center) {
         Canvas(Modifier.size(20.dp).rotate(angle)) {
-            val col = if (sync is SyncState.Failed) c.accent else tint.copy(alpha = if (running) 1f else 0.85f)
+            val col = if (sync is SyncState.Failed) tint else tint.copy(alpha = if (running) 1f else 0.85f)
             val s = Stroke(1.8.dp.toPx(), cap = StrokeCap.Round)
             drawArc(col, -60f, 290f, false, Offset(2.dp.toPx(), 2.dp.toPx()), Size(size.width - 4.dp.toPx(), size.height - 4.dp.toPx()), style = s)
             val r = (size.width - 4.dp.toPx()) / 2; val a = Math.toRadians(230.0)

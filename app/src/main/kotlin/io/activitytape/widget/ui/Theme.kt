@@ -19,11 +19,11 @@ import io.activitytape.widget.widget.Palettes
 /** Paper, ink and two accents. Everything in the app is built from these four, plus alpha. */
 @Immutable
 class PunctumColors(val paper: Color, val ink: Color, val accent: Color, val accent2: Color, val dark: Boolean) {
+    val desk = if (dark) Color.Black else ink
+    val reverse = if (dark) ink else paper
     val soft = ink.copy(alpha = 0.72f)
     val faint = ink.copy(alpha = 0.16f)
     val hairline = ink.copy(alpha = 0.10f)
-    /** The tone behind the paper: the colour you see through the holes. */
-    val backdropBase: Color = if (dark) Color(0xFF0B0A09) else Color(0xFFE9E1D3)
 }
 
 val LocalColors = staticCompositionLocalOf<PunctumColors> { error("PunctumTheme missing") }

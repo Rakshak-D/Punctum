@@ -73,8 +73,19 @@ class AppFlowTest {
         device.takeScreenshot(File(dir, "$name.png"))
     }
 
+    // A short display with three-button navigation can put the commit heading below the
+    // fold, particularly when the reader is open. Read it with the same scroll a user makes.
+    private fun revealHeading(selector: androidx.test.uiautomator.BySelector) {
+        if (ctx.resources.configuration.screenHeightDp >= 800 || device.hasObject(selector)) return
+        val x = device.displayWidth / 2
+        val h = device.displayHeight
+        device.swipe(x, h * 3 / 4, x, h / 2, 36)
+        device.waitForIdle()
+    }
+
     @Test fun showsSeededNumbersAndNothingInvented() {
         assertTrue("hero does not announce 14 commits", device.hasObject(By.pkg(pkg).descContains(": 14 commits")))
+        revealHeading(By.pkg(pkg).textContains("14 COMMITS"))
         assertTrue(device.hasObject(By.pkg(pkg).textContains("14 COMMITS")))
         shot("app_tape_light")
     }
@@ -85,6 +96,7 @@ class AppFlowTest {
         stable(interval)!!.click()
         val count = TestData.snapshot(today).commits.count { it.day == today && it.hour >= 21 }
         assertTrue(count in 1..13)
+        revealHeading(By.pkg(pkg).textStartsWith("$count COMMIT"))
         assertNotNull(stable(By.pkg(pkg).textStartsWith("$count COMMIT")))
         shot("app_reader")
         stable(interval)!!.click()
@@ -104,9 +116,21 @@ class AppFlowTest {
         shot("app_tape_scrubbed")
     }
 
+    @Test fun olderTapeAndReturnKeepTheLabelAndColumnTogether() {
+        stable(By.pkg(pkg).desc("Previous 30 days"))!!.click()
+        val past = today.minusDays(30).format(java.time.format.DateTimeFormatter.ofPattern("EEEE d MMMM", java.util.Locale.ENGLISH))
+        assertNotNull(stable(By.pkg(pkg).descContains("Selected $past:")))
+        stable(By.pkg(pkg).desc("Return to today"))!!.click()
+        assertNotNull(stable(By.pkg(pkg).descContains(": 14 commits")))
+    }
+
     @Test fun everyTabOpensWithItsOwnContent() {
         for ((tab, marker) in listOf("RHYTHM" to "EVERY HOUR, EVERY WEEKDAY", "REPOS" to "REPOSITORIES ·", "TRAIL" to "TRAIL ·", "TAPE" to "COMMITS")) {
             device.findObject(By.pkg(pkg).descStartsWith("$tab tab")).click()
+            if (tab == "TAPE" && ctx.resources.configuration.screenHeightDp < 800) {
+                assertNotNull(stable(By.pkg(pkg).desc("TAPE tab, selected")))
+                revealHeading(By.pkg(pkg).textContains(marker))
+            }
             assertTrue("$tab content missing", device.wait(Until.hasObject(By.pkg(pkg).textContains(marker)), PATIENCE))
             // Pager neighbours can publish semantics before the first visible frame of a change.
             assertNotNull("$tab never became selected", stable(By.pkg(pkg).desc("$tab tab, selected")))
@@ -152,6 +176,9 @@ class AppFlowTest {
         val gone = device.wait(Until.gone(By.pkg(pkg).descContains("atlas, ")), PATIENCE)
         shot("app_repo_hidden")
         assertTrue("atlas still listed after hiding", gone)
+        stable(By.pkg(pkg).desc("Restore fixture/atlas"))!!.click()
+        assertNotNull(stable(By.pkg(pkg).descContains("atlas, ")))
+        assertFalse(ctx.app().settings.hiddenRepos.contains("fixture/atlas"))
     }
 
     /**

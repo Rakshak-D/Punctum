@@ -1,10 +1,18 @@
 package io.activitytape.widget.domain
 
+import java.util.concurrent.ConcurrentHashMap
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 import kotlin.math.max
 import kotlin.math.roundToInt
+
+/** Fixed-length sheets anchored at today. Changing scale preserves the selected date. */
+fun tapeEnd(today: LocalDate, selected: LocalDate, days: Int): LocalDate {
+    require(days > 0 && selected <= today)
+    val age = today.toEpochDay() - selected.toEpochDay()
+    return today.minusDays(age / days * days)
+}
 
 /** Read the printed count without making a screen reader interpret a dash or trailing plus. */
 fun spokenCount(label: String): String {
@@ -63,15 +71,17 @@ data class Insight(val id: String, val title: String, val body: String, val figu
 /** An immutable, indexed view over a [Snapshot]. Built once per snapshot; every query is O(window). */
 class Activity(val snapshot: Snapshot, val today: LocalDate) {
     private val days: Map<Long, Day>
-    val first: LocalDate = snapshot.coverageStart
+    val first: LocalDate = snapshot.coverageStart.coerceIn(today.minusDays(399), today)
+    val earliest = minOf(first, snapshot.sampledDays.minOrNull() ?: first).coerceAtLeast(today.minusDays(399))
+    val verifiedDays = (ChronoUnit.DAYS.between(first, minOf(today, snapshot.coverageEnd)) + 1).toInt().coerceAtLeast(0)
     val coverageDays: Int = (ChronoUnit.DAYS.between(first, today) + 1).toInt().coerceAtLeast(1)
 
     init {
-        val grouped = snapshot.commits.filter { it.day >= first && it.day <= today }.groupBy { it.day.toEpochDay() }
+        val grouped = snapshot.commits.filter { it.day in earliest..today && (known(it.day) || it.day in snapshot.sampledDays) }.groupBy { it.day.toEpochDay() }
         days = grouped.mapValues { (k, v) -> Day(LocalDate.ofEpochDay(k), v.sortedByDescending { it.epochMs }) }
     }
 
-    private val empties = HashMap<Long, Day>()
+    private val empties = ConcurrentHashMap<Long, Day>()
     fun day(d: LocalDate): Day = days[d.toEpochDay()] ?: empties.getOrPut(d.toEpochDay()) { Day(d, emptyList()) }
     fun count(d: LocalDate): Int = days[d.toEpochDay()]?.count ?: 0
 
@@ -91,7 +101,7 @@ class Activity(val snapshot: Snapshot, val today: LocalDate) {
     fun masks(n: Int, end: LocalDate = today): IntArray = IntArray(n) { i -> day(end.minusDays((n - 1 - i).toLong())).mask }
     fun sum(n: Int, end: LocalDate = today): Int = counts(n, end).sum()
     fun activeDays(n: Int, end: LocalDate = today): Int = counts(n, end).count { it > 0 }
-    val total: Int get() = days.values.sumOf { it.count }
+    val total: Int by lazy { days.values.sumOf { it.count } }
 
     /** True when every commit of [d] has been retrieved. Otherwise the day is unknown, never quiet. */
     fun known(d: LocalDate) = snapshot.verified(d)
@@ -130,7 +140,7 @@ class Activity(val snapshot: Snapshot, val today: LocalDate) {
     }
 
     fun rhythm(window: Int = 90): Rhythm {
-        val n = minOf(window, coverageDays)
+        val n = minOf(window, (today.toEpochDay() - earliest.toEpochDay()).toInt() + 1)
         val hourly = IntArray(24); val weekday = IntArray(7); val grid = IntArray(7 * 24); var total = 0
         for (i in 0 until n) {
             val d = day(today.minusDays(i.toLong()))
@@ -155,7 +165,7 @@ class Activity(val snapshot: Snapshot, val today: LocalDate) {
         (0 until minOf(window, coverageDays)).map { day(today.minusDays(it.toLong())) }.filter { it.count > 0 }
             .maxWithOrNull(compareBy<Day> { it.count }.thenBy { it.date })
 
-    val latest: Commit? get() = snapshot.commits.firstOrNull()
+    val latest: Commit? by lazy { days.values.maxByOrNull { it.date }?.commits?.firstOrNull() }
 
     /** Plain-language observations, derived purely from the indexed commits. No network, no model. */
     fun insights(): List<Insight> {
@@ -179,7 +189,7 @@ class Activity(val snapshot: Snapshot, val today: LocalDate) {
             }
         }
         val r = rhythm()
-        if (r.total >= 10) {
+        if (r.total >= 10 && covers(r.days)) {
             val (block, n) = r.peakBlock()
             out += Insight("rhythm", "You commit most between ${hh(block * 3)}–${hh(block * 3 + 3)}",
                 "${(n * 100.0 / r.total).roundToInt()}% of ${r.total} commits in the last ${dayCount(r.days)}, IST.")
@@ -196,7 +206,7 @@ class Activity(val snapshot: Snapshot, val today: LocalDate) {
                 }
             }
         }
-        busiestDay()?.let { out += Insight("peak", "Peak day: ${it.date.dayOfWeek.name.take(3).cap()} ${it.date.dayOfMonth} ${it.date.month.name.take(3).cap()}",
+        busiestDay()?.takeIf { covers(minOf(30, coverageDays)) }?.let { out += Insight("peak", "Peak day: ${it.date.dayOfWeek.name.take(3).cap()} ${it.date.dayOfMonth} ${it.date.month.name.take(3).cap()}",
             "${spokenCount(it.count.toString())} across ${it.commits.map { c -> c.repo }.toSet().size} repositor${if (it.commits.map { c -> c.repo }.toSet().size == 1) "y" else "ies"}.",
             figure = it.count.toString(), label = "PEAK · ${it.date.dayOfWeek.name.take(3)} ${it.date.dayOfMonth} ${it.date.month.name.take(3)}",
             detail = "${it.commits.map { c -> c.repo }.toSet().size} REPOS", day = it.date) }

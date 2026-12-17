@@ -101,6 +101,7 @@ class TapeArt(context: Context, private val density: Float, fontScale: Float) {
         val tapeL = pad + (if (leftZone > 0) leftZone + dp(8f) else 0f)
         val tapeR = W - pad
         val headerTall = dp(104f)
+        val earlier = kind == Kind.TALL && a?.isQuiet(m.selected) == true && a.latestBefore(m.selected, 1).isNotEmpty()
         // Below this a small widget has no room for the month axis or a label under the number.
         val squat = kind == Kind.SMALL && H < dp(150f)
         val tape = when (kind) {
@@ -112,10 +113,12 @@ class TapeArt(context: Context, private val density: Float, fontScale: Float) {
                 RectF(tapeL, b - th, tapeR, b)
             }
             // The shortest tall widgets get a shorter tape, so it and its axis stay on the sheet.
-            Kind.TALL -> { val top = pad + headerTall + dp(8f); RectF(tapeL, top, tapeR, top + min(dp(76f), H - top - axisH - dp(6f))) }
+            Kind.TALL -> { val top = pad + headerTall + dp(8f); RectF(tapeL, top, tapeR, top + min(dp(if (earlier) 61f else 76f), H - top - axisH - dp(6f))) }
         }
         val cols = min(30, max(10, (tape.width() / dp(8.5f)).toInt()))
-        val days = (cols - 1 downTo 0).map { m.today.minusDays(it.toLong()) }
+        // Keep the selected column on the paper even after a resize.
+        val end = minOf(m.today, m.selected.plusDays(cols - 1L))
+        val days = (cols - 1 downTo 0).map { end.minusDays(it.toLong()) }
         val colW = tape.width() / cols; val rowH = tape.height() / TRACKS
         fun cx(i: Int) = tape.left + colW * (i + 0.5f)
         fun cy(t: Int) = tape.top + rowH * (t + 0.5f)
@@ -167,8 +170,8 @@ class TapeArt(context: Context, private val density: Float, fontScale: Float) {
                 else if (i == 0) ticks += tape.left to "${d.dayOfMonth} ${d.format(MONTH).uppercase()}"
             }
             if (ticks.size > 1 && ticks[1].first - ticks[0].first < dp(64f) && days[0].dayOfMonth != 1) ticks.removeAt(0)
-            for ((x, label) in ticks) if (x + lp.measureText(label) <= tape.right - dp(44f)) ci.text(label, x, tape.bottom + dp(12f), lp)
-            if (sel >= 0 && !m.isToday) ca.text(m.selected.dayOfMonth.toString(), tape.right, tape.bottom + dp(12f), caps(8f, Paint.Align.RIGHT, Color.WHITE))
+            for ((x, label) in ticks) if (x + lp.measureText(label) <= tape.right - dp(54f)) ci.text(label, x, tape.bottom + dp(12f), lp)
+            if (sel >= 0 && !m.isToday) ca.text(whenLabel(m.selected, m.today), tape.right, tape.bottom + dp(12f), caps(8f, Paint.Align.RIGHT, Color.WHITE))
             else ci.text("TODAY", tape.right, tape.bottom + dp(12f), caps(8f, Paint.Align.RIGHT, Color.argb(140, 255, 255, 255)))
         }
 
@@ -198,7 +201,10 @@ class TapeArt(context: Context, private val density: Float, fontScale: Float) {
         /** The date, when what is left of the line holds it. A status word takes precedence over it. */
         fun date(baseline: Float, maxW: Float) {
             val p = caps(9f); val s = fittedDate(p, maxW)
-            if (p.measureText(s) <= maxW) ci.text(s, pad, baseline, p)
+            if (p.measureText(s) <= maxW) {
+                if (m.isToday) ci.text(s, pad, baseline, p)
+                else ca.text(s, pad, baseline, p.apply { color = Color.WHITE })
+            }
         }
 
         // ---------- the sync control ----------
@@ -213,6 +219,7 @@ class TapeArt(context: Context, private val density: Float, fontScale: Float) {
             noData && m.error.isNotEmpty() -> "RETRY"
             noData -> "LOAD"
             m.error.isNotEmpty() -> "RETRY"
+            a.snapshot.partial -> "PARTIAL"
             // Numbers from an earlier day say so, so an old widget never passes for a fresh one.
             else -> whenLabel(Ist.day(m.fetchedMs), m.today).let { d -> (if (d.isEmpty()) "" else "$d ") + HM.format(Instant.ofEpochMilli(m.fetchedMs)) }
         }
@@ -286,7 +293,14 @@ class TapeArt(context: Context, private val density: Float, fontScale: Float) {
                 numeral(pad, top, numBottom, W * 0.34f)
                 val rx = W - pad
                 val gap = (numBottom + dp(14f) - top) / 3f
-                val rows = ledger(a)
+                val rows = if (a == null || m.isToday) ledger(a) else {
+                    val day = a.day(m.selected)
+                    val known = a.known(m.selected)
+                    fun reading(n: Int) = if (known) "$n" else if (n > 0) "$n+" else "—"
+                    listOf(Row("TODAY", a.countLabel(m.today)),
+                        Row("REPOS", reading(day.commits.distinctBy { it.repo }.size)),
+                        Row("TRACKS", reading(day.mask.countOneBits())))
+                }
                 val lab = caps(8.5f)
                 val vp = type(sp(15f), display, Paint.Align.RIGHT, variation = "'wght' 480, 'opsz' 24, 'SOFT' 100, 'WONK' 0")
                 val dpct = type(sp(9.5f), mono, Paint.Align.RIGHT)
@@ -310,10 +324,11 @@ class TapeArt(context: Context, private val density: Float, fontScale: Float) {
                     while (dx < stop) { ci.drawCircle(dx, y - dp(2f), dp(0.7f), dot); dx += dp(4f) }
                 }
                 // Match the XML row in display pixels, even when masks use reduced resolution.
-                val start = ((tape.bottom + axisH + dp(10f)) / screenScale).roundToInt()
+                val start = ((tape.bottom + axisH + dp(if (earlier) 25f else 10f)) / screenScale).roundToInt()
                 val room = (H / screenScale).roundToInt() - start - (pad / screenScale).roundToInt()
                 val rowsHeight = room / rowPx * rowPx
                 if (rowsHeight > 0) {
+                    if (earlier) ca.text("EARLIER COMMITS", pad, tape.bottom + axisH + dp(18f), caps(8.5f, color = Color.WHITE))
                     val y = start + (room - rowsHeight) / 2
                     list = RectF(pad - dp(4f), y * screenScale, W - pad + dp(4f), (y + rowsHeight) * screenScale)
                 }

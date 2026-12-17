@@ -7,7 +7,9 @@ import io.activitytape.widget.work.SyncScheduler
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import io.activitytape.widget.domain.Activity
 import io.activitytape.widget.domain.Snapshot
+import java.time.LocalDate
 
 class PunctumApp : Application() {
     val settings by lazy { Settings(getSharedPreferences("punctum", MODE_PRIVATE)) }
@@ -56,9 +58,9 @@ sealed interface SyncState {
 
 /** One place that owns "the current snapshot" and "is a sync running". Widgets and the app both read it. */
 class Repository(private val app: PunctumApp) {
-    private val _snapshot = MutableStateFlow(app.store.read(app.settings.login))
+    private val _snapshot = MutableStateFlow<Snapshot?>(null)
     val snapshot: StateFlow<Snapshot?> = _snapshot.asStateFlow()
-    private val _state = MutableStateFlow<SyncState>(app.settings.lastError.takeIf { it.isNotEmpty() }?.let { SyncState.Failed(it, null) } ?: SyncState.Idle)
+    private val _state = MutableStateFlow<SyncState>(app.settings.lastError.takeIf { it.isNotEmpty() }?.let { SyncState.Failed(it, SyncException.Kind.entries.find { kind -> kind.name == app.settings.lastErrorKind }) } ?: SyncState.Idle)
     val state: StateFlow<SyncState> = _state.asStateFlow()
     /** Increments when a sync finds more commits than before, so the UI can celebrate. */
     private val _arrivals = MutableStateFlow(0)
@@ -67,6 +69,18 @@ class Repository(private val app: PunctumApp) {
     fun current(): Snapshot? = app.store.read(app.settings.login)
 
     @Synchronized fun reload() { _snapshot.value = app.store.read(app.settings.login) }
+
+    private class Index(val source: Snapshot, val hidden: Set<String>, val activity: Activity)
+    private val indexLock = Any()
+    private var index: Index? = null
+
+    /** The UI, all widget sizes and the legacy list service share one immutable reading. */
+    fun indexed(source: Snapshot, hidden: Set<String>, day: LocalDate): Activity = synchronized(indexLock) {
+        val cached = index
+        if (cached != null && cached.source === source && cached.hidden == hidden && cached.activity.today == day)
+            return cached.activity
+        Activity(source.without(hidden), day).also { index = Index(source, hidden.toSet(), it) }
+    }
 
     // Serialize workers without holding the publication lock across network I/O.
     private val workers = Any()
@@ -82,12 +96,13 @@ class Repository(private val app: PunctumApp) {
         if (learningRepo == null) {
             app.store.clear()
             _snapshot.value = null
-            if (login != null) app.settings.login = login
-        } else {
-            app.settings.learningRepo = learningRepo
+            synchronized(indexLock) { index = null }
         }
+        app.settings.invalidate(login, learningRepo)
+        SyncScheduler.cancelPending(app)
         app.settings.syncingUntil = 0L
         finish(null)
+        PunctumWidget.updateAll(app)
         SyncScheduler.syncNow(app, userAsked = true, replace = true)
     }
 
@@ -105,9 +120,13 @@ class Repository(private val app: PunctumApp) {
     }
 
     // WorkManager can wait indefinitely for a constraint. Only the worker declares Running.
-    fun syncBlocking(cancelled: () -> Boolean = { false }): Boolean = synchronized(workers) {
+    fun syncBlocking(revision: Long = app.settings.revision, cancelled: () -> Boolean = { false }): Boolean {
         val ticket = generation
-        fun obsolete() = ticket != generation || cancelled()
+        return synchronized(workers) { syncOnce(ticket, revision, cancelled) }
+    }
+
+    private fun syncOnce(ticket: Long, revision: Long, cancelled: () -> Boolean): Boolean {
+        fun obsolete() = ticket != generation || revision != app.settings.revision || cancelled()
         val login = app.settings.login
         if (login.isEmpty()) return false
         val learning = app.settings.learningRepo
@@ -118,7 +137,7 @@ class Repository(private val app: PunctumApp) {
         }
         PunctumWidget.updateAll(app)
         var failure: SyncState.Failed? = null
-        try {
+        return try {
             val prior = app.store.read(login)
             val http = app.httpFactory?.invoke(::obsolete) ?: UrlConnectionHttp(::obsolete)
             val next = SyncEngine.sync(prior, login, System.currentTimeMillis(), GitHub(http), learning)
@@ -126,7 +145,7 @@ class Repository(private val app: PunctumApp) {
                 if (obsolete()) return false
                 app.store.write(next)
                 _snapshot.value = next
-                if (prior != null && next.commits.size > prior.commits.size &&
+                if (prior != null &&
                     (next.commits.firstOrNull()?.epochMs ?: 0) > (prior.commits.firstOrNull()?.epochMs ?: 0)) {
                     _arrivals.value++
                 }

@@ -44,7 +44,7 @@ fun RhythmPage(activity: Activity?, bottomInset: Dp, onOpenDay: (java.time.Local
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = bottomInset + 28.dp)) {
         item {
             TextBlock(Modifier.clip(SheetTop), top = 22.dp, bottom = 8.dp) {
-                if (!activity.known(activity.today)) Caps("INCOMPLETE HISTORY", color = c.accent)
+                if (!activity.covers(r.days)) Caps("PARTIAL · INDEXED COMMITS ONLY", color = c.accent, maxLines = 2)
                 Caps("RHYTHM · LAST ${dayCount(r.days).uppercase()} · IST")
                 Spacer(Modifier.height(10.dp))
                 Txt(lead?.title ?: "When you work", Type.headline(32.sp))
@@ -59,7 +59,7 @@ fun RhythmPage(activity: Activity?, bottomInset: Dp, onOpenDay: (java.time.Local
         }
         item { Section("WEEKDAY") { StackedHoles(r.weekday, DAYS.map { it.take(3) }, "commits per weekday", 120.dp, names = DAYS,
             readouts = DAYS.mapIndexed { i, d -> "$d · ${r.weekday[i]}" }) } }
-        if (activity.covers(7)) item { Section("THIS WEEK AGAINST LAST") { WeekCompareRows(activity) } }
+        if (activity.covers(7)) item { Section("THIS WEEK AGAINST LAST") { WeekCompareRows(activity, onOpenDay) } }
         if (readings.isNotEmpty()) {
             item { TextBlock(top = 26.dp, bottom = 6.dp) { Caps("READINGS", size = 9.5.sp) } }
             items(readings, key = { it.id }) { Reading(it, onOpenDay) }
@@ -114,7 +114,7 @@ private fun PunchCard(r: Rhythm) {
         cell = if (cell < 0) r.grid.indexOf(r.peakGrid) else (cell + delta + r.grid.size) % r.grid.size
         return true
     }
-    val labelW = 34.dp; val labelStyle = Type.caps().copy(color = c.soft, fontSize = 8.5.sp)
+    val labelW = if (androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.3f) 52.dp else 34.dp; val labelStyle = Type.caps().copy(color = c.soft, fontSize = 8.5.sp)
     val rowDp = 26.dp
     Column {
         TextBlock(bottom = 8.dp) {
@@ -228,7 +228,7 @@ internal fun StackedHoles(values: IntArray, labels: List<String>, what: String, 
 }
 
 @Composable
-private fun WeekCompareRows(a: Activity) {
+private fun WeekCompareRows(a: Activity, onOpenDay: (java.time.LocalDate) -> Unit) {
     val c = LocalColors.current; val measurer = rememberTextMeasurer(); val tick = rememberTick()
     val thisWeek = a.counts(7); val last = a.counts(7, a.today.minusDays(7))
     val peak = max(1, max(thisWeek.max(), last.max()))
@@ -303,6 +303,14 @@ private fun WeekCompareRows(a: Activity) {
             })
         }
         TextBlock(top = 10.dp) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                for (date in listOfNotNull(dates[col], if (hasLast) dates[col].minusDays(7) else null)) {
+                    Box(Modifier.heightIn(min = 48.dp).pressable(label = "Open $date on tape") { onOpenDay(date) },
+                        contentAlignment = Alignment.Center) {
+                        Caps("READ ${date.format(dayFmt)} →", color = c.accent)
+                    }
+                }
+            }
             Caps(when {
                 w.previous == null -> "Last week is not indexed yet"
                 w.percent == null -> "${w.thisWeek} this week · none the week before"

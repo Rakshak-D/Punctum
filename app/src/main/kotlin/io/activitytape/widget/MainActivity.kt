@@ -8,6 +8,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.Lifecycle
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -44,7 +45,7 @@ class MainActivity : ComponentActivity() {
             val dark = when (prefs.theme) { "dark" -> true; "light" -> false; else -> isSystemInDarkTheme() }
             SideEffect {
                 enableEdgeToEdge(
-                    statusBarStyle = if (dark) SystemBarStyle.dark(Color.TRANSPARENT) else SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
+                    statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
                     navigationBarStyle = if (dark) SystemBarStyle.dark(Color.TRANSPARENT) else SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
                 )
             }
@@ -57,12 +58,14 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         vm.refreshToday()
-        val app = app()
-        app.repository.reload()
-        val s = app.repository.current()
-        // Fresh enough? Otherwise refresh quietly; the tape keeps showing the cached data meanwhile.
-        if (s == null || (app.settings.syncHours > 0 && (System.currentTimeMillis() - s.fetchedMs > 20 * 60_000L || Ist.day(s.fetchedMs) != Ist.today()))) SyncScheduler.syncNow(this)
-        io.activitytape.widget.widget.PunctumWidget.updateAll(this)
+        lifecycleScope.launch(Dispatchers.IO) {
+            val app = app()
+            app.repository.reload()
+            val s = app.repository.snapshot.value
+            if (s == null || System.currentTimeMillis() - s.fetchedMs > 20 * 60_000L || Ist.day(s.fetchedMs) != Ist.today())
+                SyncScheduler.syncNow(app)
+            io.activitytape.widget.widget.PunctumWidget.updateAll(app)
+        }
     }
 
     private fun dayFrom(i: Intent?): LocalDate? =

@@ -7,8 +7,6 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.content.res.ColorStateList
-import android.content.res.Configuration
 import androidx.core.net.toUri
 import android.os.Build
 import android.os.Bundle
@@ -18,7 +16,6 @@ import android.widget.RemoteViews
 import io.activitytape.widget.MainActivity
 import io.activitytape.widget.R
 import io.activitytape.widget.app
-import io.activitytape.widget.data.Settings
 import io.activitytape.widget.domain.*
 import io.activitytape.widget.work.SyncScheduler
 import java.time.LocalDate
@@ -39,13 +36,24 @@ class PunctumWidget : AppWidgetProvider() {
         SyncScheduler.syncNow(context)
     }
 
-    override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
-        ids.forEach { render(context, it) }
-        val s = context.app().repository.current()
-        if (s == null || System.currentTimeMillis() - s.fetchedMs > 3 * 3_600_000L) SyncScheduler.syncNow(context)
+    private fun dispatch(context: Context, work: (Context) -> Unit) {
+        val pending = goAsync()
+        val app = context.applicationContext
+        renders.execute {
+            try { work(app) }
+            catch (e: Exception) { android.util.Log.e("PunctumWidget", "Widget callback failed", e) }
+            finally { pending?.finish() }
+        }
     }
 
-    override fun onAppWidgetOptionsChanged(context: Context, manager: AppWidgetManager, id: Int, newOptions: Bundle) = render(context, id)
+    override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) = dispatch(context) { app ->
+        renderBatch(app, ids)
+        val s = app.app().repository.current()
+        if (s == null || System.currentTimeMillis() - s.fetchedMs > 3 * 3_600_000L) SyncScheduler.syncNow(app)
+    }
+
+    override fun onAppWidgetOptionsChanged(context: Context, manager: AppWidgetManager, id: Int, newOptions: Bundle) =
+        dispatch(context) { renderBatch(it, intArrayOf(id)) }
 
     override fun onDeleted(context: Context, ids: IntArray) { ids.forEach { context.app().settings.forget(it) } }
 
@@ -59,11 +67,11 @@ class PunctumWidget : AppWidgetProvider() {
                 val settings = context.app().settings
                 val now = System.currentTimeMillis()
                 // Tapping the selected column again returns to today.
-                if (settings.widgetDay(id) == day || day == Ist.today(now)) settings.setWidgetDay(id, null, now) else settings.setWidgetDay(id, day, now)
-                render(context, id)
+                if (selectedDay(context, id, Ist.today(now), now) == day || day == Ist.today(now)) settings.setWidgetDay(id, null, now) else settings.setWidgetDay(id, day, now)
+                dispatch(context) { renderBatch(it, intArrayOf(id)) }
             }
             ACTION_SYNC -> if (System.currentTimeMillis() > context.app().settings.syncingUntil) SyncScheduler.syncNow(context, userAsked = true)
-            ACTION_NEW_DAY -> updateAll(context)
+            ACTION_NEW_DAY -> dispatch(context) { renderBatch(it, ids(it)) }
             else -> super.onReceive(context, intent)
         }
     }
@@ -81,18 +89,39 @@ class PunctumWidget : AppWidgetProvider() {
 
         fun ids(c: Context): IntArray = AppWidgetManager.getInstance(c).getAppWidgetIds(ComponentName(c, PunctumWidget::class.java))
 
-        /**
-         * Every widget is redrawn even if one of them cannot be: a failure on the tall one must not leave the others (or the
-         * sync that asked) with stale numbers.
-         */
+        private val renders = java.util.concurrent.Executors.newSingleThreadExecutor()
+        private val queued = java.util.concurrent.atomic.AtomicBoolean()
+
         fun updateAll(c: Context) {
-            for (id in ids(c)) try { render(c, id) } catch (e: Exception) { android.util.Log.e("PunctumWidget", "could not redraw widget $id", e) }
+            val app = c.applicationContext
+            if (!queued.compareAndSet(false, true)) return
+            renders.execute {
+                queued.set(false)
+                renderBatch(app, ids(app))
+            }
+        }
+
+        private fun renderBatch(c: Context, ids: IntArray) {
+            for (id in ids) try {
+                render(c, id)
+            } catch (e: Exception) {
+                android.util.Log.e("PunctumWidget", "Could not redraw widget $id", e)
+                try {
+                    val rv = RemoteViews(c.packageName, R.layout.widget_retry)
+                    rv.setInt(R.id.retry, "setBackgroundColor", c.getColor(R.color.pt_paper))
+                    rv.setOnClickPendingIntent(R.id.retry, PendingIntent.getActivity(c, id,
+                        Intent(c, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE))
+                    AppWidgetManager.getInstance(c).updateAppWidget(id, rv)
+                } catch (fallback: Exception) {
+                    android.util.Log.e("PunctumWidget", "Launcher rejected fallback for $id", fallback)
+                }
+            }
         }
 
         fun selectedDay(c: Context, id: Int, today: LocalDate, nowMs: Long = System.currentTimeMillis()): LocalDate {
             val settings = c.app().settings
             val sel = settings.widgetDay(id) ?: return today
-            if (nowMs - settings.widgetDaySetAt(id) !in 0 until SELECTION_TTL_MS || sel.isAfter(today)) { settings.setWidgetDay(id, null, nowMs); return today }
+            if (nowMs - settings.widgetDaySetAt(id) !in 0 until SELECTION_TTL_MS || sel !in today.minusDays(29)..today) { settings.setWidgetDay(id, null, nowMs); return today }
             return sel
         }
 
@@ -100,7 +129,7 @@ class PunctumWidget : AppWidgetProvider() {
             val app = c.app()
             val snap = app.repository.current()
             val today = Ist.today(nowMs)
-            val activity = snap?.let { Activity(it.without(app.settings.hiddenRepos), today) }
+            val activity = snap?.let { app.repository.indexed(it, app.settings.hiddenRepos, today) }
             return WidgetModel(activity, selectedDay(c, id, today, nowMs), nowMs < app.settings.syncingUntil, app.settings.lastError, snap?.fetchedMs ?: 0L, nowMs,
                 needsAccount = app.settings.login.isEmpty())
         }
@@ -133,11 +162,14 @@ class PunctumWidget : AppWidgetProvider() {
 
         /** Synchronized: a sync thread and a tap can render at once, and the later update must be built from the later state. */
         @Synchronized fun render(c: Context, id: Int) {
-            scheduleNewDay(c)
+            try { scheduleNewDay(c) } catch (e: Exception) {
+                android.util.Log.w("PunctumWidget", "Could not schedule redraw", e)
+            }
+            val revision = c.app().settings.revision
             val manager = AppWidgetManager.getInstance(c)
             val m = model(c, id)
             val opts = manager.getAppWidgetOptions(id)
-            val sizes = sizesFor(opts)
+            val sizes = if (Build.VERSION.SDK_INT >= 31) sizesFor(opts) else orientationSizes(opts).toList()
             // Android rejects an update whose bitmaps exceed about 1.5 screens of 32-bit pixels. Several very large sizes at once
             // (a foldable, say) can still reach that, so draw those at a lower resolution rather than crash.
             // Three ALPHA_8 planes per size. Avoid allocating a rejected set before the first binder call.
@@ -148,13 +180,20 @@ class PunctumWidget : AppWidgetProvider() {
             for (factor in RENDER_SCALES) {
                 val scale = initial * factor
                 try {
-                    manager.updateAppWidget(id, viewsFor(c, id, opts, m, scale))
+                    val views = viewsFor(c, id, opts, m, scale)
+                    if (revision != c.app().settings.revision) return
+                    manager.updateAppWidget(id, views)
+                    if (Build.VERSION.SDK_INT < 31) {
+                        @Suppress("DEPRECATION")
+                        manager.notifyAppWidgetViewDataChanged(id, R.id.list)
+                    }
                     return
                 } catch (e: IllegalArgumentException) {
                     if (!e.message.orEmpty().contains("bitmap memory")) throw e
                     android.util.Log.w("PunctumWidget", "widget $id is too large to draw at scale $scale", e)
                 }
             }
+            throw IllegalStateException("All widget bitmap sizes rejected")
         }
 
         private val RENDER_SCALES = floatArrayOf(1f, 0.75f, 0.5f, 0.35f)
@@ -233,6 +272,7 @@ class PunctumWidget : AppWidgetProvider() {
                     m.loading -> "Syncing with GitHub"
                     m.error.isNotEmpty() -> "Last sync failed: ${m.error}. Tap to retry."
                     m.fetchedMs == 0L -> "Not synced yet. Tap to load."
+                    m.activity?.snapshot?.partial == true -> "Incomplete history. Tap to refresh."
                     else -> "Last synced ${TIME.format(java.time.Instant.ofEpochMilli(m.fetchedMs))} IST. Tap to refresh."
                 })
                 rv.setViewVisibility(R.id.sync_spin, if (m.loading) View.VISIBLE else View.GONE)
@@ -249,7 +289,7 @@ class PunctumWidget : AppWidgetProvider() {
                     Intent(c, PunctumWidget::class.java).setAction(ACTION_SELECT).setData("punctum://select/$id/${d.toEpochDay()}".toUri())
                         .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id).putExtra(EXTRA_DAY, d.toEpochDay()), flags))
                 val cnt = a?.countLabel(d) ?: "—"
-                rv.setContentDescription(hit, "${d.format(LONG_DATE)}, ${spokenCount(cnt)}. Show this day.")
+                rv.setContentDescription(hit, (if (d == m.selected) "Selected. " else "") + "${d.format(LONG_DATE)}, ${spokenCount(cnt)}. Show this day.")
             }
 
             // Scrollable commit history for the selected day (tall widgets only).
@@ -258,7 +298,7 @@ class PunctumWidget : AppWidgetProvider() {
                 place(R.id.list_box, geo.list)
                 val shown = listFor(a, m.selected)
                 val commits = shown.commits
-                rv.setTextViewText(R.id.list_empty, if (a == null) "Waiting for the first sync." else if (!a.known(m.selected)) "Day not fully indexed." else if (m.isToday) "Nothing punched yet today." else "A quiet day.")
+                rv.setTextViewText(R.id.list_empty, if (m.needsAccount) "Open Punctum to choose an account." else if (a == null) "Waiting for the first sync." else if (!a.known(m.selected)) "Day not fully indexed." else if (m.isToday) "Nothing punched yet today." else "A quiet day.")
                 rv.setEmptyView(R.id.list, R.id.list_empty)
                 rv.setPendingIntentTemplate(R.id.list, PendingIntent.getActivity(c, id * 10 + 3,
                     Intent(c, OpenLinkActivity::class.java), PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0)))
@@ -270,9 +310,6 @@ class PunctumWidget : AppWidgetProvider() {
                 } else {
                     @Suppress("DEPRECATION")
                     rv.setRemoteAdapter(R.id.list, Intent(c, CommitListService::class.java).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id).setData("punctum://list/$id/${m.selected}".toUri()))
-                    // Deprecated in API 35, but still how a service-backed list is refreshed below API 31.
-                    @Suppress("DEPRECATION")
-                    AppWidgetManager.getInstance(c).notifyAppWidgetViewDataChanged(id, R.id.list)
                 }
             } else rv.setViewVisibility(R.id.list_box, View.GONE)
             return rv

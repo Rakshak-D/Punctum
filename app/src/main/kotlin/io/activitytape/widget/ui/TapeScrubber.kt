@@ -17,6 +17,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.focusable
+import androidx.compose.ui.input.key.*
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -43,6 +45,7 @@ fun TapeScrubber(
     activity: Activity,
     days: Int,
     selected: LocalDate,
+    end: LocalDate,
     onScrub: (LocalDate) -> Unit,
     onSettle: (LocalDate) -> Unit,
     modifier: Modifier = Modifier,
@@ -53,34 +56,37 @@ fun TapeScrubber(
     val measurer = rememberTextMeasurer()
     val tick = rememberTick()
     val reduce = LocalReduceMotion.current
-    val cols = min(days, activity.coverageDays).coerceAtLeast(7)
-    val start = remember(activity.today, cols) { activity.today.minusDays((cols - 1).toLong()) }
+    val cols = days
+    val start = end.minusDays(cols - 1L)
+    val settle by rememberUpdatedState(onSettle)
+    val scrub by rememberUpdatedState(onScrub)
+    val haptic by rememberUpdatedState(tick)
     fun indexOf(d: LocalDate) = (d.toEpochDay() - start.toEpochDay()).toInt().coerceIn(0, cols - 1)
 
-    var liveIndex by remember(cols, activity.today) { mutableIntStateOf(indexOf(selected)) }
+    var liveIndex by remember(cols, end) { mutableIntStateOf(indexOf(selected)) }
     var scrubbing by remember { mutableStateOf(false) }
-    LaunchedEffect(selected, cols) { if (!scrubbing) liveIndex = indexOf(selected) }
+    LaunchedEffect(selected, cols, end) { if (!scrubbing) liveIndex = indexOf(selected) }
 
     // Arrival pulse: an expanding ring around the newest hole when fresh commits show up.
     val pulse = remember { Animatable(1f) }
     LaunchedEffect(arrival) { if (arrival > 0 && !reduce) { pulse.snapTo(0f); pulse.animateTo(1f, tween(1400, easing = FastOutSlowInEasing)) } }
 
     // Where the pawls are, in columns. While a finger is on the tape they are exactly under it.
-    val pawlAt = remember(cols, activity.today) { Animatable(indexOf(selected).toFloat()) }
+    val pawlAt = remember(cols, end) { Animatable(indexOf(selected).toFloat()) }
     LaunchedEffect(liveIndex, scrubbing, reduce) {
         if (scrubbing || reduce) pawlAt.snapTo(liveIndex.toFloat()) else pawlAt.animateTo(liveIndex.toFloat(), spring(dampingRatio = 0.72f, stiffness = 900f))
     }
 
     val latest = activity.latest
-    val desc = "Commit tape, last $cols days. Selected ${selected.format(LONG)}: ${spokenCount(activity.countLabel(selected))}. Swipe sideways to change day."
+    val desc = "Commit tape, $cols days ending ${end.format(LONG)}. Selected ${selected.format(LONG)}: ${spokenCount(activity.countLabel(selected))}. Swipe sideways to change day."
 
 
     // Rebuilt only when what it draws changes. A modifier that is a fresh lambda on every recomposition throws away the
     // cached tape bitmap each time a day settles.
     val artwork = remember(activity, cols, c, start) {
         Modifier.drawWithCache {
-            val side = 20.dp.toPx(); val top = 14.dp.toPx(); val axis = max(26.dp.toPx(), 9.sp.toPx() * 1.5f + 8.dp.toPx())
-            val tapeW = size.width - 2 * side; val tapeH = size.height - top - axis
+            val side = 36.dp.toPx(); val top = 14.dp.toPx(); val axis = max(26.dp.toPx(), 9.sp.toPx() * 1.5f + 8.dp.toPx())
+            val tapeW = size.width - side - 20.dp.toPx(); val tapeH = size.height - top - axis
             val colW = tapeW / cols; val rowH = tapeH / TRACKS; val unit = min(colW, rowH)
             fun cx(i: Int) = side + colW * (i + 0.5f)
             fun cy(t: Int) = top + rowH * (t + 0.5f)
@@ -96,6 +102,10 @@ fun TapeScrubber(
                     }
                     punch(Offset(cx(i), top + rowH * 4f), unit * 0.12f)
                 }
+                for (track in 0 until TRACKS step 2) {
+                    val stamp = measurer.measure("%02d".format(Locale.ENGLISH, track * 3), labelStyle)
+                    drawText(stamp, topLeft = Offset((side - stamp.size.width) / 2, cy(track) - stamp.size.height / 2))
+                }
                 // month ticks
                 var lastX = -1e9f
                 for (i in 0 until cols) {
@@ -110,8 +120,9 @@ fun TapeScrubber(
             val ringStroke = Stroke(1.6.dp.toPx())
             val newestAt = latest?.let { l -> (l.day.toEpochDay() - start.toEpochDay()).toInt().takeIf { it in 0 until cols }?.let { it to trackOf(l.hour) } }
             onDrawWithContent {
+                if (c.dark) drawRect(c.ink)
                 drawImage(bitmap)
-                val i = liveIndex
+                val i = liveIndex.coerceIn(0, cols - 1)
                 // The column being read: every hole in it lights, and the pawls close on it. They glide when the day changes by
                 // itself, and follow the finger exactly while scrubbing.
                 val d = activity.day(start.plusDays(i.toLong()))
@@ -122,9 +133,9 @@ fun TapeScrubber(
                 drawCircle(c.accent, unit * 0.2f, Offset(cx(i), top + rowH * 4f))
                 val px = side + colW * (pawlAt.value + 0.5f)
                 with(Reader) { pawls(px, top, top + tapeH, c.accent, 5.dp) }
-                val label = start.plusDays(i.toLong()).let { if (it == activity.today) "TODAY" else "${it.dayOfMonth}" }
+                val label = start.plusDays(i.toLong()).let { it.dayOfMonth.toString() }
                 val tl = measurer.measure(label, Type.caps().copy(color = c.accent, fontSize = 9.sp))
-                val x = (cx(i) - tl.size.width / 2f).coerceIn(side, size.width - side - tl.size.width)
+                val x = (cx(i) - tl.size.width / 2f).coerceIn(side, (size.width - 20.dp.toPx() - tl.size.width).coerceAtLeast(side))
                 val y = top + tapeH + 6.dp.toPx()
                 for ((left, text) in ticks) {
                     if (left + text.size.width + 8.dp.toPx() < x || left > x + tl.size.width + 8.dp.toPx())
@@ -145,24 +156,36 @@ fun TapeScrubber(
             .semantics {
                 contentDescription = desc
                 customActions = listOf(
-                    CustomAccessibilityAction("Previous day") { if (selected > start) { onSettle(selected.minusDays(1)); true } else false },
-                    CustomAccessibilityAction("Next day") { if (selected < activity.today) { onSettle(selected.plusDays(1)); true } else false },
+                    CustomAccessibilityAction("Previous day") { if (selected > activity.today.minusDays(179)) { settle(selected.minusDays(1)); true } else false },
+                    CustomAccessibilityAction("Next day") { if (selected < activity.today) { settle(selected.plusDays(1)); true } else false },
                 )
             }
-            .pointerInput(cols, activity.today) {
-                val side = 20.dp.toPx()
-                fun dayAt(x: Float): Int = (((x - side) / (size.width - 2 * side)) * cols).toInt().coerceIn(0, cols - 1)
-                fun move(x: Float) { val i = dayAt(x); if (i != liveIndex) { liveIndex = i; tick(); onScrub(start.plusDays(i.toLong())) } }
+            .onKeyEvent { e ->
+                val step = when (e.key) {
+                    Key.DirectionLeft -> -1L
+                    Key.DirectionRight -> 1L
+                    else -> return@onKeyEvent false
+                }
+                if (e.type == KeyEventType.KeyDown) {
+                    val next = selected.plusDays(step)
+                    if (next in activity.today.minusDays(179)..activity.today) settle(next)
+                }
+                true
+            }.focusMark().focusable()
+            .pointerInput(cols, end) {
+                val side = 36.dp.toPx()
+                fun dayAt(x: Float): Int = (((x - side) / (size.width - side - 20.dp.toPx())) * cols).toInt().coerceIn(0, cols - 1)
+                fun move(x: Float) { val i = dayAt(x); if (i != liveIndex) { liveIndex = i; haptic(); scrub(start.plusDays(i.toLong())) } }
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     val slop = awaitHorizontalTouchSlopOrCancellation(down.id) { change, _ -> change.consume() }
                     if (slop != null) {
                         scrubbing = true; move(slop.position.x)
                         horizontalDrag(slop.id) { move(it.position.x); it.consume() }
-                        scrubbing = false; onSettle(start.plusDays(liveIndex.toLong()))
+                        scrubbing = false; settle(start.plusDays(liveIndex.toLong()))
                     } else {
                         val up = currentEvent.changes.firstOrNull { it.id == down.id && it.changedToUp() }
-                        if (up != null) { move(up.position.x); onSettle(start.plusDays(dayAt(up.position.x).toLong())) }
+                        if (up != null) { move(up.position.x); settle(start.plusDays(dayAt(up.position.x).toLong())) }
                     }
                 }
             }

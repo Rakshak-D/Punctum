@@ -12,6 +12,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.CacheDrawScope
 import androidx.compose.ui.draw.drawWithCache
@@ -33,19 +34,20 @@ import androidx.compose.foundation.text.BasicText
 import android.view.HapticFeedbackConstants
 import kotlin.math.*
 
-/** The colour behind the paper: three soft radial lights of the palette on a dark or warm base. */
-fun Modifier.aurora(c: PunctumColors): Modifier = drawBehind {
-    drawRect(c.backdropBase)
-    val a = if (c.dark) 0.78f else 0.92f
-    fun light(color: Color, cx: Float, cy: Float, r: Float) =
-        drawRect(Brush.radialGradient(listOf(color.copy(alpha = a), color.copy(alpha = 0f)), Offset(size.width * cx, size.height * cy), size.width * r))
-    light(c.accent, 0.08f, 0.20f, 1.05f)
-    light(c.accent2, 0.98f, 0.38f, 0.95f)
-    light(lerp(c.accent, c.accent2, 0.5f), 0.25f, 0.92f, 1.0f)
-    drawRect(Brush.verticalGradient(listOf(c.backdropBase.copy(alpha = 0.46f), Color.Transparent), endY = 280.dp.toPx()))
+/** The reverse of the sheet is visible through every punched track. */
+fun Modifier.readingDesk(c: PunctumColors): Modifier = background(c.desk)
+
+/** Two hairlines stay visible on the reverse masthead, the paper and filled controls. */
+@Composable
+internal fun Modifier.focusMark(): Modifier {
+    var focused by remember { mutableStateOf(false) }
+    val target = onFocusChanged { focused = it.isFocused }
+    if (!focused) return target
+    val c = LocalColors.current
+    return target.border(4.dp, c.paper).border(2.dp, c.ink)
 }
 
-/** Press feedback that never changes layout: a tiny scale and a dim. */
+/** Press feedback that never changes layout. */
 @Composable
 fun Modifier.pressable(enabled: Boolean = true, role: Role? = Role.Button, label: String? = null, onClick: () -> Unit): Modifier {
     val src = remember { MutableInteractionSource() }
@@ -53,7 +55,7 @@ fun Modifier.pressable(enabled: Boolean = true, role: Role? = Role.Button, label
     val reduce = LocalReduceMotion.current
     val s by animateFloatAsState(if (pressed && !reduce) 0.97f else 1f, tween(90), label = "press")
     return this
-        .scale(s)
+        .scale(s).focusMark()
         .semantics(mergeDescendants = true) { if (role != null) this.role = role; if (label != null) contentDescription = label }
         .clickable(interactionSource = src, indication = null, enabled = enabled, onClick = onClick)
 }
@@ -105,7 +107,7 @@ fun PunchToggle(checked: Boolean, label: String, onChange: (Boolean) -> Unit) {
     val t by animateFloatAsState(if (checked) 1f else 0f, if (reduce) snap() else spring(dampingRatio = 0.75f, stiffness = 500f), label = "toggle")
     Box(
         Modifier.size(width = 56.dp, height = 48.dp).semantics { toggleableState = androidx.compose.ui.state.ToggleableState(checked); role = Role.Switch; contentDescription = label + if (checked) ", on" else ", off" }
-            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onChange(!checked) },
+            .focusMark().clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onChange(!checked) },
         contentAlignment = Alignment.Center,
     ) {
         Box(Modifier.size(width = 48.dp, height = 28.dp).drawBehind {
@@ -121,11 +123,10 @@ fun PunchToggle(checked: Boolean, label: String, onChange: (Boolean) -> Unit) {
 @Composable
 fun Choice(label: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val c = LocalColors.current
-    val shape = RoundedCornerShape(50)
+    val shape = RoundedCornerShape(28.dp)
     Box(
         modifier.heightIn(min = 48.dp).semantics { this.selected = selected }.clip(shape)
             .background(if (selected) c.ink else Color.Transparent)
-            .border(1.dp, if (selected) c.ink else c.ink.copy(alpha = 0.28f), shape)
             .pressable(role = Role.RadioButton, label = label + if (selected) ", selected" else "", onClick = onClick)
             .padding(horizontal = 16.dp),
         contentAlignment = Alignment.Center,
@@ -182,7 +183,7 @@ fun PaperLayer(modifier: Modifier = Modifier, build: DrawScope.() -> Unit = {}, 
     val c = LocalColors.current
     androidx.compose.foundation.layout.Spacer(modifier.drawWithCache {
         val bmp = paperWithHoles(c.paper, build)
-        onDrawWithContent { drawImage(bmp); overlay?.invoke(this) }
+        onDrawWithContent { if (c.dark) drawRect(c.ink); drawImage(bmp); overlay?.invoke(this) }
     })
 }
 

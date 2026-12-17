@@ -5,7 +5,7 @@
 
 Unauthenticated, read-only; the search API allows 10 requests a minute, so this pauses when asked to.
 """
-import json, sys, time, urllib.request, urllib.error
+import json, re, sys, time, urllib.request, urllib.error, urllib.parse
 from datetime import datetime, timedelta, timezone
 
 login = sys.argv[1] if len(sys.argv) > 1 else sys.exit("usage: verify-counts.py <github-login> [today-IST YYYY-MM-DD]")
@@ -23,17 +23,27 @@ def get(url):
             raise
     raise SystemExit("rate limited")
 
+if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]{0,38}", login):
+    sys.exit("invalid login")
+if get(f"https://api.github.com/users/{login}")["login"].lower() != login.lower():
+    sys.exit("unexpected GitHub account")
 seen = {}
-lo, hi = start - timedelta(days=1), today + timedelta(days=1)   # widened by a day, then filtered by IST day, as the app does
+q = urllib.parse.quote_plus(f"author:{login} author-date:{start}T00:00:00+05:30..{today}T23:59:59+05:30")
 page = 1
 while True:
-    d = get(f"https://api.github.com/search/commits?q=author:{login}+author-date:{lo}..{hi}&per_page=100&page={page}&sort=author-date&order=desc")
+    d = get(f"https://api.github.com/search/commits?q={q}&per_page=100&page={page}&sort=author-date&order=desc")
+    if d["incomplete_results"] or d["total_count"] > 1000:
+        sys.exit("incomplete search, cannot verify exact counts")
     for it in d["items"]:
+        if (it.get("author") or {}).get("login", "").lower() != login.lower():
+            sys.exit("unexpected commit author")
         when = datetime.fromisoformat(it["commit"]["author"]["date"].replace("Z", "+00:00")).astimezone(IST)
         seen[(it["repository"]["full_name"].lower(), it["sha"])] = when
     if len(d["items"]) < 100 or page >= 10: break
     page += 1; time.sleep(7)
 
+if len(seen) != d["total_count"]:
+    sys.exit("paging mismatch, cannot verify exact counts")
 days = {}
 for when in seen.values():
     if start <= when.date() <= today: days[when.date()] = days.get(when.date(), 0) + 1

@@ -9,12 +9,12 @@ import java.time.LocalDate
  *
  * Search allows 10 requests a minute and 1000 results a query. What a snapshot may claim is one verified interval,
  * [Snapshot.coverageStart]..[Snapshot.coverageEnd]: every day in it is fully retrieved, so a day inside with no commits
- * really was quiet. Everything else is unknown. A sync therefore
+ * really was quiet. Outside it, keep sampled days separate from disconnected cached rows. A sync therefore
  *  1. re-fetches the recent window, which replaces what was there (rewritten history disappears) and extends the
  *     interval forward to today. If the phone was offline long enough to leave a gap the new window cannot reach, the
  *     interval restarts at the window instead of vouching for days nobody looked at;
  *  2. deepens history one chunk at a time towards [TARGET_DAYS]. Results arrive newest first, so even a chunk too busy
- *     to finish still verifies its newer days, and every attempt moves the interval back;
+ *     to finish can still verify its newer days;
  *  3. only then spends requests on pull-request counts, keeping the previous ones when none are left.
  */
 object SyncEngine {
@@ -36,6 +36,8 @@ object SyncEngine {
     fun sync(prior: Snapshot?, login: String, nowMs: Long, gh: GitHub, learningRepo: String): Snapshot {
         val today = Ist.today(nowMs)
         val base = prior?.takeIf { it.login.equals(login, true) && it.fetchedMs > 0 }
+        if (base == null) gh.requireAccount(login)
+        val samples = base?.sampledDays.orEmpty().toMutableSet()
         fun left() = BUDGET - gh.searchCount
 
         var start = base?.coverageStart ?: today
@@ -48,30 +50,49 @@ object SyncEngine {
         val verified = recent.verifiedFrom
         val merged = splice(base?.commits.orEmpty(), recent.commits, verified?.let { it..today })
         if (verified != null) {
-            if (hadCoverage && !verified.isAfter(end.plusDays(1))) { start = minOf(start, verified); end = today }
-            else { start = verified; end = today }
+            // A cut through an already cached day can uncover a rewrite. Never bridge that
+            // boundary on the strength of yesterday's search. Backfill can certify it again.
+            val edge = verified.minusDays(1)
+            val cutThroughCache = !recent.complete && base?.verified(edge) == true && run {
+                val cached = base.commits.asSequence().filter { it.day == edge }.map { it.key }.toHashSet()
+                recent.commits.any { it.day == edge && it.key !in cached }
+            }
+            if (!hadCoverage || verified > end.plusDays(1) || cutThroughCache) start = verified
+            else start = minOf(start, verified)
+            end = today
         }
+        if (verified == null) {
+            // A prior sync today cannot certify today's still-changing count. If a previously
+            // complete day gained a row, recheck that part of the overlap next time too.
+            val priorKeys = base?.commits.orEmpty().mapTo(HashSet()) { it.key }
+            val changed = recent.commits.filter { it.key !in priorKeys }.minOfOrNull { it.day } ?: today
+            end = minOf(end, changed.minusDays(1))
+        }
+        recent.commits.mapTo(samples) { it.day }
+        if (end < today && base?.verified(today) == true) samples += today
         val partial = !recent.complete
 
         // ---- 2. one chunk of older history
-        var floor = base?.historyFloor
+        var floor = base?.historyFloor?.takeIf { it < start }
         var commits = merged
-        if (base != null && recent.status != Status.UNCERTAIN && needsBackfill(start, floor, today) && !end.isBefore(start) && left() >= 2) {
+        if (base != null && verified != null && needsBackfill(start, floor, today) && !end.isBefore(start) && left() >= 2) {
             val to = start.minusDays(1)
             val target = today.minusDays((TARGET_DAYS - 1).toLong())
             val chunkFrom = maxOf(target, to.minusDays((CHUNK_DAYS - 1).toLong()))
             val w = try { gh.commitsBetween(login, chunkFrom, to, minOf(BACKFILL_PAGES, left()), maxWaitMs = 5_000) } catch (e: SyncException) { null }
             if (w != null) {
                 val v = w.verifiedFrom
-                if (v != null) { commits = splice(commits, w.commits, v..to); start = v }
+                commits = splice(commits, w.commits, v?.let { it..to })
+                w.commits.mapTo(samples) { it.day }
+                if (v != null) start = v
                 // Not even the newest day of the chunk fits in one sync: it can never be retrieved completely.
                 else if (w.status == Status.TRUNCATED) floor = to
             }
         }
 
         // ---- 3. the rest
-        var pulls: Pulls? = base?.pulls
-        if (left() >= 2) gh.pulls(login, today)?.let { pulls = it }
+        val freshPulls = if (left() >= 2) gh.pulls(login, today) else null
+        val pulls = freshPulls ?: base?.pulls
 
         val oldest = today.minusDays((MAX_KEEP_DAYS - 1).toLong())
         val kept = commits.filter { it.day >= oldest }.sortedByDescending { it.epochMs }
@@ -81,7 +102,9 @@ object SyncEngine {
         val progress = gh.learning(login, learningRepo)
         val learning = progress ?: base?.learningFor(login, learningRepo)
         return Snapshot(login, nowMs, kept, start, pulls, refreshed ?: base?.repos.orEmpty(), learning, partial,
-            if (refreshed != null) nowMs else base?.reposFetchedMs ?: 0, progress == null && learning != null, end, floor)
+            if (refreshed != null) nowMs else base?.reposFetchedMs ?: 0, progress == null && learning != null, end, floor,
+            samples.filterTo(mutableSetOf()) { it in oldest..today && it !in start..end },
+            pulls != null && freshPulls == null)
     }
 
     /**

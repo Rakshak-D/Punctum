@@ -8,6 +8,7 @@ import io.activitytape.widget.domain.*
 import io.activitytape.widget.work.SyncScheduler
 import io.activitytape.widget.widget.PunctumWidget
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.*
 import java.time.LocalDate
 
@@ -24,24 +25,24 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     /** The fully indexed view. Rebuilt off the main thread whenever data, today's date or hidden repositories change. */
     val activity: StateFlow<Activity?> = combine(repo.snapshot, prefs.map { it.hidden }.distinctUntilChanged(), today) { snap, hidden, t ->
-        snap?.let { Activity(it.without(hidden), t) }
-    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly,
-        repo.current()?.let { Activity(it.without(app.settings.hiddenRepos), Ist.today()) })
+        snap?.let { repo.indexed(it, hidden, t) }
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     val snapshot: StateFlow<Snapshot?> = repo.snapshot
 
     fun syncNow() = SyncScheduler.syncNow(app, userAsked = true)
-    fun setLogin(login: String) = repo.changeLogin(login)
+    private val changes = Dispatchers.IO.limitedParallelism(1)
+    fun setLogin(login: String) { viewModelScope.launch(changes) { repo.changeLogin(login) } }
     fun setTheme(v: String) { app.settings.theme = v; PunctumWidget.updateAll(app) }
     fun setPalette(v: String) { app.settings.palette = v; PunctumWidget.updateAll(app) }
     fun setHaptics(v: Boolean) { app.settings.haptics = v }
     fun setSyncHours(v: Int) { app.settings.syncHours = v; SyncScheduler.ensurePeriodic(app) }
-    fun setLearningRepo(v: String) { repo.reset(learningRepo = v) }
+    fun setLearningRepo(v: String) { viewModelScope.launch(changes) { repo.reset(learningRepo = v) } }
     fun toggleRepo(repo: String) {
         val key = repo.lowercase(); val cur = app.settings.hiddenRepos
         app.settings.hiddenRepos = if (key in cur) cur - key else cur + key
         PunctumWidget.updateAll(app)
     }
     fun showAllRepos() { app.settings.hiddenRepos = emptySet(); PunctumWidget.updateAll(app) }
-    fun clearCache() { repo.reset() }
+    fun clearCache() { viewModelScope.launch(changes) { repo.reset() } }
 }

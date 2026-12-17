@@ -193,4 +193,33 @@ class WidgetAuditTest {
         }
         assertTrue(problems.entries.joinToString("\n", "\n") { (k, v) -> "$k [${v.size}] ${v.take(12).joinToString()}" }, problems.isEmpty())
     }
+
+    @Test fun narrowingTheWidgetKeepsTheSelectedDayOnPaper() {
+        val d = today.minusDays(26)
+        val a = Activity(TestData.snapshot(today), today)
+        val model = WidgetModel(a, d, false, "", a.snapshot.fetchedMs, System.currentTimeMillis())
+        for (width in listOf(110f, 160f, 220f, 368f)) {
+            val art = TapeArt(target, 2f, 1f).render(Kind.of(width, 120f), width, 120f, model)
+            assertTrue("$width dp lost the reader", d in art.geo.days)
+            assertTrue(art.geo.days.last() <= today)
+        }
+    }
+
+    @Test fun multipleWidgetsShareAnIndexButKeepSeparateReadings() {
+        val now = System.currentTimeMillis()
+        val past = today.minusDays(18)
+        app.settings.setWidgetDay(515, past, now)
+        try {
+            val quiet = PunctumWidget.model(target, 515, now)
+            val current = PunctumWidget.model(target, 516, now)
+            assertSame(quiet.activity, current.activity)
+            assertEquals(0, quiet.count)
+            assertEquals(14, current.count)
+            assertEquals(14, PunctumWidget.model(target, 515, now + 20 * 60_000).count)
+            app.settings.hiddenRepos = setOf("fixture/atlas")
+            val filtered = PunctumWidget.model(target, 516, now)
+            assertNotSame(current.activity, filtered.activity)
+            assertEquals(app.repository.current()!!.commits.count { it.day == today && it.repo != "fixture/atlas" }, filtered.count)
+        } finally { app.settings.forget(515) }
+    }
 }
