@@ -46,16 +46,23 @@ data class Snapshot(
     val fetchedMs: Long,
     /** Unique commits, newest first. */
     val commits: List<Commit>,
-    /** First IST day for which [commits] is considered complete (history is back-filled gradually). */
+    /** First IST day of the verified interval: every day from here to [coverageEnd] is fully retrieved. */
     val coverageStart: LocalDate,
     val pulls: Pulls?,
     val repos: List<RepoMeta>,
     val learning: Learning?,
-    /** True when the most recent sync could not page the whole recent window (rate limit / network). */
+    /** True when the latest sync could not retrieve all of the recent window it asked for. */
     val partial: Boolean,
     val reposFetchedMs: Long = 0,
     val learningStale: Boolean = false,
+    /** Last IST day of the verified interval. Earlier than [coverageStart] when nothing is verified. */
+    val coverageEnd: LocalDate = Ist.day(fetchedMs),
+    /** A day too busy to retrieve completely. History is not extended past it. */
+    val historyFloor: LocalDate? = null,
 ) {
+    /** Days after [coverageEnd], and before [coverageStart], are unknown, not quiet. */
+    fun verified(d: LocalDate) = !d.isBefore(coverageStart) && !d.isAfter(coverageEnd)
+
     fun learningFor(owner: String, name: String) = learning?.takeIf {
         name.isNotBlank() && it.repo.equals("$owner/$name", true)
     }

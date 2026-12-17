@@ -28,6 +28,8 @@ enum class Kind {
 class WidgetModel(
     val activity: Activity?, val selected: LocalDate, val loading: Boolean, val error: String,
     val fetchedMs: Long, val nowMs: Long,
+    /** No GitHub account has been chosen yet, so there is nothing to sync. */
+    val needsAccount: Boolean = false,
 ) {
     val today: LocalDate = activity?.today ?: Ist.today(nowMs)
     val isToday get() = selected == today
@@ -176,7 +178,7 @@ class TapeArt(context: Context, private val density: Float, fontScale: Float) {
             return RectF(x - dp(4f), bottom - b.height() - dp(6f), x + b.width() + dp(10f), bottom + dp(6f))
         }
         val commitUnit = if (numText == "1") "COMMIT" else "COMMITS"
-        val unitLabel = if (noData) "NO DATA YET" else if (!a.known(m.selected)) "INCOMPLETE" else if (m.isToday) "$commitUnit TODAY" else commitUnit
+        val unitLabel = if (m.needsAccount) "NO ACCOUNT" else if (noData) "NO DATA YET" else if (!a.known(m.selected)) "INCOMPLETE" else if (m.isToday) "$commitUnit TODAY" else commitUnit
         /** The long date ("TUE 15 DEC") when it fits in [maxW], otherwise just "15 DEC". */
         fun fittedDate(paint: Paint, maxW: Float): String {
             val full = dateline(m.selected)
@@ -198,6 +200,7 @@ class TapeArt(context: Context, private val density: Float, fontScale: Float) {
         }
         fun syncText() = when {
             m.loading -> "SYNCING"
+            m.needsAccount -> "SET UP"
             noData && m.error.isNotEmpty() -> "RETRY"
             noData -> "LOAD"
             m.error.isNotEmpty() -> "RETRY"

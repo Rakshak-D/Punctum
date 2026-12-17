@@ -46,18 +46,18 @@ object TestData {
  */
 class Sandbox(private val app: PunctumApp) {
     private val login = app.settings.login; private val theme = app.settings.theme; private val palette = app.settings.palette
-    private val hidden = app.settings.hiddenRepos; private val snapshot = app.store.read(login)
+    private val learning = app.settings.learningRepo; private val hidden = app.settings.hiddenRepos; private val snapshot = app.store.read(login)
 
     fun enter(today: LocalDate, snap: Snapshot = TestData.snapshot(today)) {
         app.httpFactory = { _ -> io.activitytape.widget.data.Http { throw io.activitytape.widget.data.SyncException("offline (test)", io.activitytape.widget.data.SyncException.Kind.OFFLINE) } }
         app.settings.login = "fixture"; app.settings.lastError = ""; app.settings.syncingUntil = 0
-        app.settings.theme = "light"; app.settings.palette = "wallpaper"; app.settings.hiddenRepos = emptySet()
+        app.settings.theme = "light"; app.settings.palette = "wallpaper"; app.settings.hiddenRepos = emptySet(); app.settings.learningRepo = "deep-ml"
         app.store.write(snap); app.repository.reload()
     }
 
     fun exit() {
         app.httpFactory = null; app.networkCheck = null
-        app.settings.login = login; app.settings.theme = theme; app.settings.palette = palette; app.settings.hiddenRepos = hidden
+        app.settings.login = login; app.settings.theme = theme; app.settings.palette = palette; app.settings.hiddenRepos = hidden; app.settings.learningRepo = learning
         app.settings.lastError = ""; app.settings.syncingUntil = 0
         if (snapshot != null) app.store.write(snapshot) else app.store.clear()
         app.repository.reload()

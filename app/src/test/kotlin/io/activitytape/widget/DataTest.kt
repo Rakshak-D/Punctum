@@ -20,17 +20,19 @@ class FakeGitHub(val server: MutableList<Commit>, var remaining: Int = 10) : Htt
         val q = URLDecoder.decode(url.substringAfter("q=").substringBefore('&'), "UTF-8")
         return when {
             url.contains("/search/commits") -> {
-                val r = Regex("author-date:(\\d{4}-\\d{2}-\\d{2})\\.\\.(\\d{4}-\\d{2}-\\d{2})").find(q)!!
+                // The app asks for exact IST day bounds; anything else would fetch neighbouring days and must fail loudly here.
+                val r = Regex("author-date:(\\d{4}-\\d{2}-\\d{2})T00:00:00\\+05:30\\.\\.(\\d{4}-\\d{2}-\\d{2})T23:59:59\\+05:30").find(q)!!
                 val from = LocalDate.parse(r.groupValues[1]); val to = LocalDate.parse(r.groupValues[2])
-                val hits = server.filter { val d = Instant.ofEpochMilli(it.epochMs).atZone(java.time.ZoneOffset.UTC).toLocalDate(); d in from..to }.sortedByDescending { it.epochMs }
+                val hits = server.filter { Ist.day(it.epochMs) in from..to }.sortedByDescending { it.epochMs }
                 val page = Regex("[&?]page=(\\d+)").find(url)!!.groupValues[1].toInt()
-                val items = JSONArray(); hits.drop((page - 1) * 100).take(100).forEach {
+                // Like the real endpoint: the true total is reported, but only the newest 1000 can be paged through.
+                val items = JSONArray(); hits.take(1000).drop((page - 1) * 100).take(100).forEach {
                     items.put(JSONObject().put("sha", it.sha).put("html_url", it.url)
                         .put("commit", JSONObject().put("message", it.message + "\n\nbody").put("author", JSONObject().put("date", Instant.ofEpochMilli(it.epochMs).toString())))
                         .put("repository", JSONObject().put("full_name", it.repo)))
                 }
                 remaining--
-                HttpResult(200, JSONObject().put("total_count", minOf(hits.size, 1000)).put("incomplete_results", false).put("items", items).toString(), mapOf("x-ratelimit-remaining" to remaining.toString(), "x-ratelimit-reset" to "0"))
+                HttpResult(200, JSONObject().put("total_count", hits.size).put("incomplete_results", false).put("items", items).toString(), mapOf("x-ratelimit-remaining" to remaining.toString(), "x-ratelimit-reset" to "0"))
             }
             url.contains("/search/issues") -> HttpResult(200, """{"total_count":3,"incomplete_results":false,"items":[]}""", emptyMap())
             url.contains("/repos?") -> HttpResult(200, """[{"full_name":"me/alpha","language":"Kotlin","description":null,"pushed_at":"2026-12-15T10:00:00Z","stargazers_count":2,"fork":false}]""", emptyMap())

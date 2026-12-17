@@ -26,7 +26,7 @@ import io.activitytape.widget.domain.Ist
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 
-private val TABS = listOf("TAPE", "RHYTHM", "REPOS", "TRAIL")
+private val CORE_TABS = listOf("TAPE", "RHYTHM", "REPOS")
 
 @Composable
 fun PunctumRoot(vm: MainViewModel, requestedDay: LocalDate?, onDayConsumed: () -> Unit) {
@@ -39,7 +39,10 @@ fun PunctumRoot(vm: MainViewModel, requestedDay: LocalDate?, onDayConsumed: () -
     val snapshot by vm.snapshot.collectAsState()
     val c = LocalColors.current
 
-    val pager = rememberPagerState { TABS.size }
+    // Trail only exists for someone whose Deep-ML progress file was found.
+    val learning = snapshot?.learningFor(prefs.login, prefs.learningRepo)?.takeIf { it.items.isNotEmpty() }
+    val tabs = if (learning != null) CORE_TABS + "TRAIL" else CORE_TABS
+    val pager = rememberPagerState { tabs.size }
     val scope = rememberCoroutineScope()
     var selectedEpoch by rememberSaveable(prefs.login) { mutableStateOf<Long?>(null) }
     var settingsOpen by rememberSaveable { mutableStateOf(false) }
@@ -53,14 +56,14 @@ fun PunctumRoot(vm: MainViewModel, requestedDay: LocalDate?, onDayConsumed: () -
 
     Box(Modifier.fillMaxSize().aurora(c)) {
         Column(Modifier.fillMaxSize().padding(top = top)) {
-            Header(sync, pager.currentPage, { pager.currentPageOffsetFraction }, onTab = { scope.launch { if (reduce) pager.scrollToPage(it) else pager.animateScrollToPage(it) } }, onSync = vm::syncNow, onSettings = { settingsOpen = true })
+            Header(tabs, sync, pager.currentPage, { pager.currentPageOffsetFraction }, onTab = { scope.launch { if (reduce) pager.scrollToPage(it) else pager.animateScrollToPage(it) } }, onSync = vm::syncNow, onSettings = { settingsOpen = true })
             HorizontalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1, key = { it }) { page ->
                 Box(Modifier.padding(horizontal = 12.dp)) {
                     when (page) {
-                        0 -> TapePage(activity, sync, prefs.login, selected, arrivals, { selectedEpoch = it.takeUnless { date -> date == today }?.toEpochDay() }, vm::syncNow, bottom)
+                        0 -> TapePage(activity, sync, prefs.login, selected, arrivals, { selectedEpoch = it.takeUnless { date -> date == today }?.toEpochDay() }, vm::syncNow, bottom, vm::setLogin, prefs.syncHours == 0)
                         1 -> RhythmPage(activity, bottom)
                         2 -> ReposPage(activity, prefs.hidden.size, vm::toggleRepo, vm::showAllRepos, bottom)
-                        else -> TrailPage(snapshot?.learningFor(prefs.login, prefs.learningRepo), today, prefs.learningRepo, prefs.login, bottom, snapshot?.learningStale == true, sync) { settingsOpen = true }
+                        else -> if (learning != null) TrailPage(learning, today, bottom, snapshot?.learningStale == true)
                     }
                 }
             }
@@ -77,7 +80,7 @@ fun PunctumRoot(vm: MainViewModel, requestedDay: LocalDate?, onDayConsumed: () -
 }
 
 @Composable
-private fun Header(sync: SyncState, page: Int, offset: () -> Float, onTab: (Int) -> Unit, onSync: () -> Unit, onSettings: () -> Unit) {
+private fun Header(tabs: List<String>, sync: SyncState, page: Int, offset: () -> Float, onTab: (Int) -> Unit, onSync: () -> Unit, onSettings: () -> Unit) {
     val c = LocalColors.current
     val onAurora = if (c.dark) androidx.compose.ui.graphics.Color(0xFFF4F0EA) else androidx.compose.ui.graphics.Color(0xFF14120F)
     Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
@@ -89,7 +92,7 @@ private fun Header(sync: SyncState, page: Int, offset: () -> Float, onTab: (Int)
             }
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
-            TABS.forEachIndexed { i, label ->
+            tabs.forEachIndexed { i, label ->
                 Box(Modifier.weight(1f).heightIn(min = 48.dp).semantics { selected = i == page }.pressable(role = Role.Tab, label = "$label tab${if (i == page) ", selected" else ""}") { onTab(i) }, contentAlignment = Alignment.Center) {
                     Caps(label, color = onAurora.copy(alpha = if (i == page) 1f else 0.86f), size = 10.5.sp)
                 }
@@ -97,8 +100,8 @@ private fun Header(sync: SyncState, page: Int, offset: () -> Float, onTab: (Int)
         }
         // the indicator: four slots, one of them punched, sliding with the pager
         Canvas(Modifier.fillMaxWidth().height(14.dp).padding(horizontal = 4.dp)) {
-            val w = size.width / TABS.size
-            for (i in TABS.indices) drawCircle(onAurora.copy(alpha = 0.35f), 1.6.dp.toPx(), Offset(w * (i + 0.5f), size.height / 2))
+            val w = size.width / tabs.size
+            for (i in tabs.indices) drawCircle(onAurora.copy(alpha = 0.35f), 1.6.dp.toPx(), Offset(w * (i + 0.5f), size.height / 2))
             drawCircle(onAurora, 4.dp.toPx(), Offset(w * (page + offset() + 0.5f), size.height / 2))
         }
         Spacer(Modifier.height(10.dp))

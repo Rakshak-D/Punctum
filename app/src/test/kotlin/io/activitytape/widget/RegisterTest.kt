@@ -40,7 +40,8 @@ class RegisterTest {
         assertEquals("0", Activity(s, today).countLabel(today))
         assertEquals("—", Activity(s, today.plusDays(1)).countLabel(today.plusDays(1)))
         assertEquals("—", Activity(s, today).countLabel(s.coverageStart.minusDays(1)))
-        assertNull(Activity(s.copy(partial = true), today).week.previous)
+        // A sync that could not reach today verifies nothing from today on, so no comparison is claimed.
+        assertNull(Activity(s.copy(coverageEnd = today.minusDays(1)), today).week.previous)
     }
 
     @Test fun previewsOnlyContainRankedCommits() {

@@ -95,7 +95,8 @@ class PunctumWidget : AppWidgetProvider() {
             val snap = app.repository.current()
             val today = Ist.today(nowMs)
             val activity = snap?.let { Activity(it.without(app.settings.hiddenRepos), today) }
-            return WidgetModel(activity, selectedDay(c, id, today, nowMs), nowMs < app.settings.syncingUntil, app.settings.lastError, snap?.fetchedMs ?: 0L, nowMs)
+            return WidgetModel(activity, selectedDay(c, id, today, nowMs), nowMs < app.settings.syncingUntil, app.settings.lastError, snap?.fetchedMs ?: 0L, nowMs,
+                needsAccount = app.settings.login.isEmpty())
         }
 
         private fun newDayIntent(c: Context) =
@@ -123,7 +124,6 @@ class PunctumWidget : AppWidgetProvider() {
             val m = model(c, id)
             val opts = manager.getAppWidgetOptions(id)
             val sizes = sizesFor(opts)
-            android.util.Log.i("PunctumWidget", "render id=$id sizes=${sizes.joinToString { "${it.width.toInt()}x${it.height.toInt()}" }} opts=min ${opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH)}x${opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT)} max ${opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH)}x${opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT)}")
             // Android rejects an update whose bitmaps exceed about 1.5 screens of 32-bit pixels. Several very large sizes at once
             // (a foldable, say) can still reach that, so draw those at a lower resolution rather than crash.
             // Three ALPHA_8 planes per size. Avoid allocating a rejected set before the first binder call.
@@ -211,9 +211,13 @@ class PunctumWidget : AppWidgetProvider() {
             if (geo.sync != null) {
                 rv.setViewVisibility(R.id.sync_box, View.VISIBLE)
                 place(R.id.sync_box, geo.sync)
-                rv.setOnClickPendingIntent(R.id.sync_hit, PendingIntent.getBroadcast(c, id * 10 + 2,
+                // Without an account there is nothing to refresh: the control opens the app, where one is chosen.
+                rv.setOnClickPendingIntent(R.id.sync_hit, if (m.needsAccount) PendingIntent.getActivity(c, id * 10 + 4,
+                    Intent(c, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP), flags)
+                else PendingIntent.getBroadcast(c, id * 10 + 2,
                     Intent(c, PunctumWidget::class.java).setAction(ACTION_SYNC).setData("punctum://sync/$id".toUri()), flags))
                 rv.setContentDescription(R.id.sync_hit, when {
+                    m.needsAccount -> "No GitHub account chosen yet. Opens Punctum to set one up."
                     m.loading -> "Syncing with GitHub"
                     m.error.isNotEmpty() -> "Last sync failed: ${m.error}. Tap to retry."
                     m.fetchedMs == 0L -> "Not synced yet. Tap to load."

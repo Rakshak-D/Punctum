@@ -43,10 +43,11 @@ private val SheetBottom = RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28
 @Composable
 fun TapePage(
     activity: Activity?, sync: SyncState, login: String, selected: LocalDate, arrivals: Int,
-    onSelect: (LocalDate) -> Unit, onRetry: () -> Unit, bottomInset: Dp,
+    onSelect: (LocalDate) -> Unit, onRetry: () -> Unit, bottomInset: Dp, onLogin: (String) -> Unit = {}, manual: Boolean = false,
 ) {
     val c = LocalColors.current
-    if (activity == null) { EmptySheet(sync, login, onRetry); return }
+    if (login.isEmpty()) { Welcome(onLogin); return }
+    if (activity == null) { EmptySheet(sync, login, manual, onRetry); return }
 
     var live by remember { mutableStateOf<LocalDate?>(null) }
     var window by rememberSaveable { mutableIntStateOf(30) }
@@ -56,13 +57,16 @@ fun TapePage(
     val visible = remember(day, track) { if (track < 0) day.commits else day.commits.filter { trackOf(it.hour) == track } }
     val uri = LocalUriHandler.current
     val tick = rememberTick()
+    // Read only while drawing, so it must keep one identity: a new lambda per recomposition would rebuild the hero's layouts.
+    val settled by rememberUpdatedState(selected)
+    val shown = remember { { live ?: settled } }
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = bottomInset + 28.dp)) {
         item("hero") {
             Column(Modifier.fillMaxWidth().clip(SheetTop).background(c.paper)) {
                 Banner(sync, activity)
                 Hero(
-                    activity = activity, settled = selected, dayProvider = { live ?: selected }, window = window,
+                    activity = activity, settled = selected, dayProvider = shown, window = window,
                     unfolded = unfolded,
                     onOpen = { tick(); unfolded = !unfolded; track = -1 },
                     onCycleWindow = {
@@ -153,24 +157,73 @@ private fun Hero(activity: Activity, settled: LocalDate, dayProvider: () -> Loca
     val kick = remember { androidx.compose.animation.core.Animatable(1f) }
     var dir by remember { mutableIntStateOf(1) }
     val scope = rememberCoroutineScope()
-    val dateStyle = Type.caps().copy(color = c.ink.copy(alpha = 0.75f))
-    val capStyle = Type.caps().copy(color = c.ink.copy(alpha = 0.8f))
-    val rangeStyle = Type.data(12.sp).copy(color = c.soft)
+    val dateStyle = remember(c) { Type.caps().copy(color = c.ink.copy(alpha = 0.75f)) }
+    val capStyle = remember(c) { Type.caps().copy(color = c.ink.copy(alpha = 0.8f)) }
+    val rangeStyle = remember(c) { Type.data(12.sp).copy(color = c.soft) }
+    // Draw caches are rebuilt only when what they draw changes, not on every recomposition.
+    val dateArt = remember(dayProvider, measurer, dateStyle) {
+        Modifier.drawWithCache {
+            val dates = mutableMapOf<LocalDate, TextLayoutResult>()
+            onDrawBehind {
+                val date = dayProvider()
+                val t = dates.getOrPut(date) {
+                    val full = measurer.measure(date.format(DATELINE).uppercase(), dateStyle, maxLines = 1)
+                    if (full.size.width <= size.width) full else measurer.measure(date.format(SHORT).uppercase(), dateStyle,
+                        maxLines = 1, constraints = Constraints(maxWidth = size.width.toInt()))
+                }
+                drawText(t, topLeft = Offset(0f, (size.height - t.size.height) / 2f))
+            }
+        }
+    }
+
+    val numberArt = remember(activity, unfolded, c, numSize, measurer, capStyle, rangeStyle, dayProvider, kick) {
+        Modifier.drawWithCache {
+            // A scrub revisits the same days. Cache within this draw node so a resize,
+            // new snapshot, font or palette discards all dependent layouts together.
+            class Print(val num: TextLayoutResult, val caption: TextLayoutResult, val range: TextLayoutResult)
+            val marks = mutableMapOf<LocalDate, Print>()
+            val gap = 14.dp.toPx()
+            val hint = measurer.measure(if (unfolded) "− CLOSE" else "+ HOURS", capStyle.copy(color = c.accent))
+            val available = size.width - gap
+            val limit = minOf(size.width * 0.57f, available - hint.size.width).coerceAtLeast(1f)
+            fun prepare(d: LocalDate): Print {
+                val value = activity.countLabel(d)
+                val commits = activity.day(d).commits
+                fun figure(scale: Float) = measurer.measure(value,
+                    Type.numeral(numSize * scale, light = commits.isEmpty()).copy(color = c.ink), maxLines = 1)
+                val full = figure(1f)
+                val num = if (full.size.width > limit) figure(limit / full.size.width) else full
+                val remaining = Constraints(maxWidth = (available - num.size.width).toInt().coerceAtLeast(1))
+                fun time(commit: Commit) = HM.format(Instant.ofEpochMilli(commit.epochMs))
+                val times = when (commits.size) {
+                    0 -> "none indexed"
+                    1 -> time(commits.first())
+                    else -> "${time(commits.last())} – ${time(commits.first())}"
+                }
+                val range = measurer.measure(times, rangeStyle, constraints = remaining, maxLines = 2)
+                val caption = if (commits.size == 1) "COMMIT" else "COMMITS"
+                val cap = measurer.measure(if (d == activity.today) "$caption TODAY" else caption,
+                    capStyle, constraints = remaining, maxLines = 2)
+                return Print(num, cap, range)
+            }
+            onDrawBehind {
+                val d = dayProvider()
+                val mark = marks.getOrPut(d) { prepare(d) }
+                val k = kick.value
+                val slide = dir * (1f - k) * 20.dp.toPx()
+                drawText(mark.num, topLeft = Offset(0f, size.height - mark.num.size.height + slide), alpha = 0.25f + 0.75f * k)
+                val x = mark.num.size.width + gap
+                val y = size.height - hint.size.height - 24.dp.toPx()
+                drawText(hint, topLeft = Offset(x, y + 4.dp.toPx()))
+                drawText(mark.range, topLeft = Offset(x, y - mark.range.size.height))
+                drawText(mark.caption, topLeft = Offset(x, y - mark.range.size.height - 4.dp.toPx() - mark.caption.size.height))
+            }
+        }
+    }
 
     Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(top = 10.dp)) {
         Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(1f).fillMaxHeight().drawWithCache {
-                val dates = mutableMapOf<LocalDate, TextLayoutResult>()
-                onDrawBehind {
-                    val date = dayProvider()
-                    val t = dates.getOrPut(date) {
-                        val full = measurer.measure(date.format(DATELINE).uppercase(), dateStyle, maxLines = 1)
-                        if (full.size.width <= size.width) full else measurer.measure(date.format(SHORT).uppercase(), dateStyle,
-                            maxLines = 1, constraints = Constraints(maxWidth = size.width.toInt()))
-                    }
-                    drawText(t, topLeft = Offset(0f, (size.height - t.size.height) / 2f))
-                }
-            })
+            Box(Modifier.weight(1f).fillMaxHeight().then(dateArt))
             Box(Modifier.heightIn(min = 48.dp).pressable(label = "Tape range: $window days. Tap to change.", onClick = onCycleWindow).padding(start = 12.dp), contentAlignment = Alignment.CenterEnd) {
                 Caps("${dayCount(minOf(window, activity.coverageDays)).uppercase()} ↔", color = c.accent)
             }
@@ -197,48 +250,7 @@ private fun Hero(activity: Activity, settled: LocalDate, dayProvider: () -> Loca
                     contentDescription = "${d.format(DATELINE)}: ${spokenCount(activity.countLabel(d))}. " +
                         if (unfolded) "Close day reader" else "Open day reader"
                 }
-                .drawWithCache {
-                    // A scrub revisits the same days. Cache within this draw node so a resize,
-                    // new snapshot, font or palette discards all dependent layouts together.
-                    class Print(val num: TextLayoutResult, val caption: TextLayoutResult, val range: TextLayoutResult)
-                    val marks = mutableMapOf<LocalDate, Print>()
-                    val gap = 14.dp.toPx()
-                    val hint = measurer.measure(if (unfolded) "− CLOSE" else "+ HOURS", capStyle.copy(color = c.accent))
-                    val available = size.width - gap
-                    val limit = minOf(size.width * 0.57f, available - hint.size.width).coerceAtLeast(1f)
-                    fun prepare(d: LocalDate): Print {
-                        val value = activity.countLabel(d)
-                        val commits = activity.day(d).commits
-                        fun figure(scale: Float) = measurer.measure(value,
-                            Type.numeral(numSize * scale, light = commits.isEmpty()).copy(color = c.ink), maxLines = 1)
-                        val full = figure(1f)
-                        val num = if (full.size.width > limit) figure(limit / full.size.width) else full
-                        val remaining = Constraints(maxWidth = (available - num.size.width).toInt().coerceAtLeast(1))
-                        fun time(commit: Commit) = HM.format(Instant.ofEpochMilli(commit.epochMs))
-                        val times = when (commits.size) {
-                            0 -> "none indexed"
-                            1 -> time(commits.first())
-                            else -> "${time(commits.last())} – ${time(commits.first())}"
-                        }
-                        val range = measurer.measure(times, rangeStyle, constraints = remaining, maxLines = 2)
-                        val caption = if (commits.size == 1) "COMMIT" else "COMMITS"
-                        val cap = measurer.measure(if (d == activity.today) "$caption TODAY" else caption,
-                            capStyle, constraints = remaining, maxLines = 2)
-                        return Print(num, cap, range)
-                    }
-                    onDrawBehind {
-                        val d = dayProvider()
-                        val mark = marks.getOrPut(d) { prepare(d) }
-                        val k = kick.value
-                        val slide = dir * (1f - k) * 20.dp.toPx()
-                        drawText(mark.num, topLeft = Offset(0f, size.height - mark.num.size.height + slide), alpha = 0.25f + 0.75f * k)
-                        val x = mark.num.size.width + gap
-                        val y = size.height - hint.size.height - 24.dp.toPx()
-                        drawText(hint, topLeft = Offset(x, y + 4.dp.toPx()))
-                        drawText(mark.range, topLeft = Offset(x, y - mark.range.size.height))
-                        drawText(mark.caption, topLeft = Offset(x, y - mark.range.size.height - 4.dp.toPx() - mark.caption.size.height))
-                    }
-                },
+                .then(numberArt),
         )
     }
 }
@@ -285,7 +297,7 @@ private fun Ledger(a: Activity) {
         verticalArrangement = Arrangement.spacedBy(12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         LedgerCell("7 DAYS", if (a.covers(7)) w.thisWeek.toString() else "—", w.percent?.let { (if (it >= 0) "+" else "−") + abs(it) + "%" } ?: if (w.previous == null) "building" else "new", Modifier.weight(1f))
         LedgerCell(if (a.covers(30)) "30 DAYS" else dayCount(a.coverageDays).uppercase(), a.sum(minOf(30, a.coverageDays)).toString(), "${a.activeDays(minOf(30, a.coverageDays))} active", Modifier.weight(1f))
-        LedgerCell("STREAK", "${s.current}${if (s.capped && s.current > 0) "+" else ""}", if (s.aliveToday) "alive today" else if (s.current > 0) "ends at midnight" else "best ${s.longest}${if (s.longestCapped) "+" else ""}", Modifier.weight(1f))
+        LedgerCell("STREAK", "${s.current}${if (s.capped && s.current > 0) "+" else ""}", if (s.aliveToday) "alive today" else if (s.current > 0) "ends tonight" else "best ${s.longest}${if (s.longestCapped) "+" else ""}", Modifier.weight(1f))
         LedgerCell("PRS 30D", if (pr == null || pr.merged30 < 0) "—" else pr.merged30.toString(), if (pr == null || pr.open < 0) "merged" else "${pr.open} open", Modifier.weight(1f))
     }
 }
@@ -322,18 +334,37 @@ private fun CommitRow(cm: Commit, onClick: () -> Unit) {
 private fun Footnote(a: Activity) {
     val c = LocalColors.current
     val target = io.activitytape.widget.data.SyncEngine.TARGET_DAYS
-    Caps("HOW THESE NUMBERS ARE MADE", size = 8.5.sp)
+    Caps("SOURCE", size = 8.5.sp)
     Spacer(Modifier.height(6.dp))
-    Txt("Commits are authored on default branches of public repositories, as indexed by GitHub search, and grouped by day in Indian Standard Time. They are not the contribution graph on your profile.", Type.data(11.sp), color = c.soft)
+    Txt("Public default-branch commits as GitHub search indexes them, grouped by day in IST. Not your profile’s contribution graph.", Type.data(11.sp), color = c.soft)
     if (a.coverageDays < target) {
         Spacer(Modifier.height(10.dp))
         Txt("History indexed: ${a.coverageDays} of $target days. Older days are added in the background.", Type.data(11.sp), color = c.accent)
     }
 }
 
-/** First run, loading and failure without any cached data. */
+/** First run: nothing is read until a GitHub account has been named. */
 @Composable
-private fun EmptySheet(sync: SyncState, login: String, onRetry: () -> Unit) {
+private fun Welcome(onLogin: (String) -> Unit) {
+    val c = LocalColors.current
+    var name by remember { mutableStateOf("") }
+    val valid = io.activitytape.widget.data.Settings.validLogin(name)
+    Column(Modifier.fillMaxWidth().clip(SheetTop).background(c.paper).padding(28.dp).padding(top = 8.dp, bottom = 36.dp)) {
+        Caps("PUNCTUM", color = c.soft)
+        Spacer(Modifier.height(10.dp))
+        Txt("Whose commits?", Type.headline(34.sp))
+        Spacer(Modifier.height(8.dp))
+        Txt("A GitHub username. Only public commits are read, and nothing to sign in to.", Type.body(), color = c.soft)
+        Spacer(Modifier.height(22.dp))
+        Field(name, { name = it.trim() }, "GitHub username", valid || name.isEmpty())
+        Spacer(Modifier.height(18.dp))
+        PunchButton("START", enabled = valid, filled = valid) { onLogin(name) }
+    }
+}
+
+/** Loading and failure without any cached data. */
+@Composable
+private fun EmptySheet(sync: SyncState, login: String, manual: Boolean, onRetry: () -> Unit) {
     val c = LocalColors.current
     Column(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxWidth().clip(SheetTop).background(c.paper).padding(28.dp).padding(top = 8.dp, bottom = 40.dp)) {
@@ -347,16 +378,27 @@ private fun EmptySheet(sync: SyncState, login: String, onRetry: () -> Unit) {
                     Spacer(Modifier.height(22.dp))
                     PunchButton("TRY AGAIN", onClick = onRetry)
                 }
-                else -> {
-                    Caps("FIRST SYNC", color = c.soft)
+                SyncState.Idle -> if (manual) {
+                    Caps("SYNC IS MANUAL", color = c.soft)
                     Spacer(Modifier.height(10.dp))
-                    Txt("Feeding the tape…", Type.headline(32.sp))
-                    Spacer(Modifier.height(8.dp))
-                    Txt("Reading ${login}’s public commits from the last 30 days. Older history follows quietly in the background.", Type.body(), color = c.soft)
-                    Spacer(Modifier.height(26.dp))
-                    PunchingDots(Modifier.fillMaxWidth(0.6f))
-                }
+                    Txt("Nothing loaded yet.", Type.headline(32.sp))
+                    Spacer(Modifier.height(22.dp))
+                    PunchButton("LOAD ${login.uppercase()}", onClick = onRetry)
+                } else FirstSync(login)
+                else -> FirstSync(login)
             }
         }
     }
+}
+
+@Composable
+private fun FirstSync(login: String) {
+    val c = LocalColors.current
+    Caps("FIRST SYNC", color = c.soft)
+    Spacer(Modifier.height(10.dp))
+    Txt("Feeding the tape…", Type.headline(32.sp))
+    Spacer(Modifier.height(8.dp))
+    Txt("Reading ${login}’s public commits from the last 30 days. Older history follows in the background.", Type.body(), color = c.soft)
+    Spacer(Modifier.height(26.dp))
+    PunchingDots(Modifier.fillMaxWidth(0.6f))
 }

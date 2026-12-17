@@ -26,11 +26,23 @@ class PunctumApp : Application() {
     override fun onCreate() {
         super.onCreate()
         instance = this
+        migrateFromBuiltInAccount(settings, store)
         SyncScheduler.ensurePeriodic(this)
     }
 
     companion object {
         @Volatile lateinit var instance: PunctumApp private set
+
+        /**
+         * Versions before 2.2 read one built-in account and one built-in Deep-ML repository, and kept the data on disk.
+         * Carry both over so that updating never sends anyone back to the welcome page. A fresh install has nothing on disk.
+         */
+        internal fun migrateFromBuiltInAccount(settings: Settings, store: SnapshotStore) {
+            if (settings.hasLogin) return
+            val prior = store.onDisk() ?: return
+            settings.login = prior.login
+            if (!settings.hasLearningRepo) settings.learningRepo = prior.learning?.repo?.substringAfter('/').orEmpty()
+        }
     }
 }
 
@@ -97,6 +109,7 @@ class Repository(private val app: PunctumApp) {
         val ticket = generation
         fun obsolete() = ticket != generation || cancelled()
         val login = app.settings.login
+        if (login.isEmpty()) return false
         val learning = app.settings.learningRepo
         synchronized(this) {
             if (obsolete()) return false

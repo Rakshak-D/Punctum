@@ -54,7 +54,7 @@ fun TapeScrubber(
     val tick = rememberTick()
     val reduce = LocalReduceMotion.current
     val cols = min(days, activity.coverageDays).coerceAtLeast(7)
-    val start = activity.today.minusDays((cols - 1).toLong())
+    val start = remember(activity.today, cols) { activity.today.minusDays((cols - 1).toLong()) }
     fun indexOf(d: LocalDate) = (d.toEpochDay() - start.toEpochDay()).toInt().coerceIn(0, cols - 1)
 
     var liveIndex by remember(cols, activity.today) { mutableIntStateOf(indexOf(selected)) }
@@ -68,6 +68,62 @@ fun TapeScrubber(
     val latest = activity.latest
     val desc = "Commit tape, last $cols days. Selected ${selected.format(LONG)}: ${spokenCount(activity.countLabel(selected))}. Swipe sideways to change day."
 
+
+    // Rebuilt only when what it draws changes. A modifier that is a fresh lambda on every recomposition throws away the
+    // cached tape bitmap each time a day settles.
+    val artwork = remember(activity, cols, c, start) {
+        Modifier.drawWithCache {
+            val side = 20.dp.toPx(); val top = 14.dp.toPx(); val axis = max(26.dp.toPx(), 9.sp.toPx() * 1.5f + 8.dp.toPx())
+            val tapeW = size.width - 2 * side; val tapeH = size.height - top - axis
+            val colW = tapeW / cols; val rowH = tapeH / TRACKS; val unit = min(colW, rowH)
+            fun cx(i: Int) = side + colW * (i + 0.5f)
+            fun cy(t: Int) = top + rowH * (t + 0.5f)
+            val labelStyle = Type.caps().copy(color = c.soft, fontSize = 9.sp)
+            val ticks = mutableListOf<Pair<Float, androidx.compose.ui.text.TextLayoutResult>>()
+            val bitmap = paperWithHoles(c.paper) {
+                for (i in 0 until cols) {
+                    val d = activity.day(start.plusDays(i.toLong()))
+                    for (t in 0 until TRACKS) {
+                        val n = d.perTrack[t]
+                        if (n > 0) punch(Offset(cx(i), cy(t)), holeRadius(unit, n))
+                        else drawCircle(c.ink.copy(alpha = 0.16f), max(0.8.dp.toPx(), unit * 0.07f), Offset(cx(i), cy(t)))
+                    }
+                    punch(Offset(cx(i), top + rowH * 4f), unit * 0.12f)
+                }
+                // month ticks
+                var lastX = -1e9f
+                for (i in 0 until cols) {
+                    val d = start.plusDays(i.toLong())
+                    if (d.dayOfMonth == 1 || i == 0) {
+                        val x = side + colW * i
+                        val layout = measurer.measure(if (d.dayOfMonth == 1) d.format(MONTH).uppercase() else "${d.dayOfMonth} ${d.format(MONTH).uppercase()}", labelStyle)
+                        if (x - lastX > 56.dp.toPx() && x + layout.size.width < size.width - side - 40.dp.toPx()) { ticks += x to layout; lastX = x }
+                    }
+                }
+            }
+            val ringStroke = Stroke(1.6.dp.toPx())
+            val newestAt = latest?.let { l -> (l.day.toEpochDay() - start.toEpochDay()).toInt().takeIf { it in 0 until cols }?.let { it to trackOf(l.hour) } }
+            onDrawWithContent {
+                drawImage(bitmap)
+                val i = liveIndex
+                drawRoundRect(c.accent, Offset(side + colW * i + 1.2.dp.toPx(), top - 3.dp.toPx()), Size((colW - 2.4.dp.toPx()).coerceAtLeast(1f), tapeH + 6.dp.toPx()), CornerRadius(colW / 2f), style = ringStroke)
+                val label = start.plusDays(i.toLong()).let { if (it == activity.today) "TODAY" else "${it.dayOfMonth}" }
+                val tl = measurer.measure(label, Type.caps().copy(color = c.accent, fontSize = 9.sp))
+                val x = (cx(i) - tl.size.width / 2f).coerceIn(side, size.width - side - tl.size.width)
+                val y = top + tapeH + 6.dp.toPx()
+                for ((left, text) in ticks) {
+                    if (left + text.size.width + 8.dp.toPx() < x || left > x + tl.size.width + 8.dp.toPx())
+                        drawText(text, topLeft = Offset(left, y))
+                }
+                drawText(tl, topLeft = Offset(x, y))
+                newestAt?.let { (ci, t) ->
+                    val p = pulse.value
+                    drawCircle(c.accent, unit * (0.64f + 1.6f * p), Offset(cx(ci), cy(t)), alpha = if (p < 1f) (1f - p) * 0.9f else 0.0f, style = Stroke(1.4.dp.toPx()))
+                    if (System.currentTimeMillis() - latest.epochMs in 0 until 3 * 3_600_000L) drawCircle(c.accent, unit * 0.64f, Offset(cx(ci), cy(t)), style = Stroke(1.2.dp.toPx()))
+                }
+            }
+        }
+    }
 
     androidx.compose.foundation.layout.Box(
         modifier.fillMaxWidth().height(height + if (androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.3f) 10.dp else 0.dp)
@@ -95,56 +151,6 @@ fun TapeScrubber(
                     }
                 }
             }
-            .drawWithCache {
-                val side = 20.dp.toPx(); val top = 14.dp.toPx(); val axis = max(26.dp.toPx(), 9.sp.toPx() * 1.5f + 8.dp.toPx())
-                val tapeW = size.width - 2 * side; val tapeH = size.height - top - axis
-                val colW = tapeW / cols; val rowH = tapeH / TRACKS; val unit = min(colW, rowH)
-                fun cx(i: Int) = side + colW * (i + 0.5f)
-                fun cy(t: Int) = top + rowH * (t + 0.5f)
-                val labelStyle = Type.caps().copy(color = c.soft, fontSize = 9.sp)
-                val ticks = mutableListOf<Pair<Float, androidx.compose.ui.text.TextLayoutResult>>()
-                val bitmap = paperWithHoles(c.paper) {
-                    for (i in 0 until cols) {
-                        val d = activity.day(start.plusDays(i.toLong()))
-                        for (t in 0 until TRACKS) {
-                            val n = d.perTrack[t]
-                            if (n > 0) punch(Offset(cx(i), cy(t)), holeRadius(unit, n))
-                            else drawCircle(c.ink.copy(alpha = 0.16f), max(0.8.dp.toPx(), unit * 0.07f), Offset(cx(i), cy(t)))
-                        }
-                        punch(Offset(cx(i), top + rowH * 4f), unit * 0.12f)
-                    }
-                    // month ticks
-                    var lastX = -1e9f
-                    for (i in 0 until cols) {
-                        val d = start.plusDays(i.toLong())
-                        if (d.dayOfMonth == 1 || i == 0) {
-                            val x = side + colW * i
-                            val layout = measurer.measure(if (d.dayOfMonth == 1) d.format(MONTH).uppercase() else "${d.dayOfMonth} ${d.format(MONTH).uppercase()}", labelStyle)
-                            if (x - lastX > 56.dp.toPx() && x + layout.size.width < size.width - side - 40.dp.toPx()) { ticks += x to layout; lastX = x }
-                        }
-                    }
-                }
-                val ringStroke = Stroke(1.6.dp.toPx())
-                val newestAt = latest?.let { l -> (l.day.toEpochDay() - start.toEpochDay()).toInt().takeIf { it in 0 until cols }?.let { it to trackOf(l.hour) } }
-                onDrawWithContent {
-                    drawImage(bitmap)
-                    val i = liveIndex
-                    drawRoundRect(c.accent, Offset(side + colW * i + 1.2.dp.toPx(), top - 3.dp.toPx()), Size((colW - 2.4.dp.toPx()).coerceAtLeast(1f), tapeH + 6.dp.toPx()), CornerRadius(colW / 2f), style = ringStroke)
-                    val label = start.plusDays(i.toLong()).let { if (it == activity.today) "TODAY" else "${it.dayOfMonth}" }
-                    val tl = measurer.measure(label, Type.caps().copy(color = c.accent, fontSize = 9.sp))
-                    val x = (cx(i) - tl.size.width / 2f).coerceIn(side, size.width - side - tl.size.width)
-                    val y = top + tapeH + 6.dp.toPx()
-                    for ((left, text) in ticks) {
-                        if (left + text.size.width + 8.dp.toPx() < x || left > x + tl.size.width + 8.dp.toPx())
-                            drawText(text, topLeft = Offset(left, y))
-                    }
-                    drawText(tl, topLeft = Offset(x, y))
-                    newestAt?.let { (ci, t) ->
-                        val p = pulse.value
-                        drawCircle(c.accent, unit * (0.64f + 1.6f * p), Offset(cx(ci), cy(t)), alpha = if (p < 1f) (1f - p) * 0.9f else 0.0f, style = Stroke(1.4.dp.toPx()))
-                        if (System.currentTimeMillis() - latest.epochMs in 0 until 3 * 3_600_000L) drawCircle(c.accent, unit * 0.64f, Offset(cx(ci), cy(t)), style = Stroke(1.2.dp.toPx()))
-                    }
-                }
-            },
+            .then(artwork),
     ) {}
 }

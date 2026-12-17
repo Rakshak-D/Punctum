@@ -87,7 +87,7 @@ fun SettingsScreen(prefs: Prefs, sync: SyncState, snapshot: Snapshot?, actions: 
             }
             // ---------------------------------------------------------------- widget
             Group("HOME-SCREEN WIDGET")
-            Txt("Every hole is a commit and your wallpaper shows through. Tap a column to inspect that day, the big number to open Punctum, the clock to sync. Make it taller for a scrollable list of the day’s commits.", Type.body(14.sp), color = c.soft)
+            Txt("Every hole is a commit. Tap a column to inspect that day, the big number to open Punctum, the clock to sync. Stretch it taller for a list of the day’s commits.", Type.body(14.sp), color = c.soft)
             Spacer(Modifier.height(12.dp))
             PunchButton("ADD TO HOME SCREEN") { requestPin(ctx) }
             // ---------------------------------------------------------------- sync
@@ -145,7 +145,7 @@ fun SettingsScreen(prefs: Prefs, sync: SyncState, snapshot: Snapshot?, actions: 
 
 // Compose 1.13 deprecates the value-based text field; moving to TextFieldState changes input handling, so it is its own change.
 @Suppress("DEPRECATION")
-@Composable private fun Field(value: String, onChange: (String) -> Unit, hint: String, valid: Boolean) {
+@Composable internal fun Field(value: String, onChange: (String) -> Unit, hint: String, valid: Boolean) {
     val c = LocalColors.current
     BasicTextField(
         value, onChange, singleLine = true, textStyle = Type.data(16.sp).copy(color = c.ink), cursorBrush = SolidColor(c.accent),

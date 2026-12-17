@@ -78,9 +78,8 @@ class Activity(val snapshot: Snapshot, val today: LocalDate) {
     fun activeDays(n: Int, end: LocalDate = today): Int = counts(n, end).count { it > 0 }
     val total: Int get() = days.values.sumOf { it.count }
 
-    /** True when the window of [n] days ending at [end] lies inside indexed history. */
-    private val fetchedDay = Ist.day(snapshot.fetchedMs)
-    fun known(d: LocalDate) = !snapshot.partial && d >= first && d <= fetchedDay
+    /** True when every commit of [d] has been retrieved. Otherwise the day is unknown, never quiet. */
+    fun known(d: LocalDate) = snapshot.verified(d)
     fun countLabel(d: LocalDate) = when {
         known(d) -> count(d).toString()
         count(d) > 0 -> "${count(d)}+"

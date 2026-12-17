@@ -20,7 +20,8 @@ object SnapshotJson {
         val rs = JSONArray(); s.repos.forEach { rs.put(JSONObject().put("n", it.fullName).put("l", it.language).put("d", it.description).put("p", it.pushedMs).put("s", it.stars)) }
         val o = JSONObject().put("v", 2).put("login", s.login).put("fetched", s.fetchedMs).put("coverage", s.coverageStart.toString())
             .put("reposFetched", s.reposFetchedMs).put("learningStale", s.learningStale)
-            .put("partial", s.partial).put("commits", cs).put("repos", rs)
+            .put("partial", s.partial).put("end", s.coverageEnd.toString()).put("commits", cs).put("repos", rs)
+        s.historyFloor?.let { o.put("floor", it.toString()) }
         s.pulls?.let { o.put("pulls", JSONObject().put("open", it.open).put("merged30", it.merged30)) }
         s.learning?.let { l ->
             val items = JSONArray(); l.items.forEach { items.put(JSONObject().put("k", it.kind).put("t", it.title).put("d", it.difficulty).put("c", it.category).put("u", it.url).put("at", it.solvedMs)) }
@@ -40,9 +41,13 @@ object SnapshotJson {
             for (i in 0 until a.length()) a.getJSONObject(i).let { items += LearningItem(it.getString("k"), it.getString("t"), it.getString("d"), it.getString("c"), it.getString("u"), it.getLong("at")) }
             Learning(l.getString("repo"), l.getLong("generated"), items)
         }
-        return Snapshot(o.getString("login"), o.getLong("fetched"), commits.distinctBy { it.key }.sortedByDescending { it.epochMs }, LocalDate.parse(o.getString("coverage")),
-            o.optJSONObject("pulls")?.let { Pulls(it.getInt("open"), it.getInt("merged30")) }, repos, learning, o.optBoolean("partial"),
-            o.optLong("reposFetched"), o.optBoolean("learningStale"))
+        val start = LocalDate.parse(o.getString("coverage")); val partial = o.optBoolean("partial")
+        // Files from before verified intervals existed: a partial sync verified nothing, any other verified up to its own day.
+        val end = o.optString("end").takeIf { it.isNotEmpty() }?.let(LocalDate::parse)
+            ?: if (partial) start.minusDays(1) else Ist.day(o.getLong("fetched"))
+        return Snapshot(o.getString("login"), o.getLong("fetched"), commits.distinctBy { it.key }.sortedByDescending { it.epochMs }, start,
+            o.optJSONObject("pulls")?.let { Pulls(it.getInt("open"), it.getInt("merged30")) }, repos, learning, partial,
+            o.optLong("reposFetched"), o.optBoolean("learningStale"), end, o.optString("floor").takeIf { it.isNotEmpty() }?.let(LocalDate::parse))
     }
 }
 
@@ -50,15 +55,19 @@ data class Prefs(val login: String, val theme: String, val palette: String, val 
 
 /** User choices. Small, synchronous, and observable through SharedPreferences. */
 class Settings(private val p: SharedPreferences) {
+    /** The GitHub account being read. Empty until the person chooses one. */
     var login: String
-        get() = p.getString("login", DEFAULT_LOGIN) ?: DEFAULT_LOGIN
+        get() = p.getString("login", "") ?: ""
         set(v) { p.edit { putString("login", v) } }
+    val hasLogin: Boolean get() = p.contains("login")
     /** "system" | "light" | "dark" */
     var theme: String get() = p.getString("theme", "system") ?: "system"; set(v) { p.edit { putString("theme", v) } }
     /** "wallpaper" | "ember" | "signal" | "moss" | "orchid" */
     var palette: String get() = p.getString("palette", "wallpaper") ?: "wallpaper"; set(v) { p.edit { putString("palette", v) } }
     var haptics: Boolean get() = p.getBoolean("haptics", true); set(v) { p.edit { putBoolean("haptics", v) } }
-    var learningRepo: String get() = p.getString("learning_repo", "deep-ml") ?: "deep-ml"; set(v) { p.edit { putString("learning_repo", v.trim()) } }
+    /** Name of a repository holding a Deep-ML `progress.json`. Empty (the default) means the Trail page is off. */
+    var learningRepo: String get() = p.getString("learning_repo", "") ?: ""; set(v) { p.edit { putString("learning_repo", v.trim()) } }
+    val hasLearningRepo: Boolean get() = p.contains("learning_repo")
     /** Hours between background syncs; 0 = manual only. */
     var syncHours: Int get() = p.getInt("sync_hours", 2); set(v) { p.edit { putInt("sync_hours", v) } }
     // The widget and worker share this process. A previous process cannot still be syncing.
@@ -90,7 +99,7 @@ class Settings(private val p: SharedPreferences) {
         p.edit { if (d == null) { remove("wday_$id"); remove("wdayat_$id") } else { putString("wday_$id", d.toString()); putLong("wdayat_$id", nowMs) } }
     }
     fun forget(id: Int) { p.edit { remove("wday_$id").remove("wdayat_$id") } }
-    companion object { const val DEFAULT_LOGIN = "Rakshak-D"; fun validLogin(s: String) = s.matches(Regex("[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?")) && !s.contains("--") }
+    companion object { fun validLogin(s: String) = s.matches(Regex("[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?")) && !s.contains("--") }
 }
 
 /** Atomic file persistence of the single current snapshot, with an in-memory copy. */
@@ -112,6 +121,9 @@ class SnapshotStore(private val dir: File) {
         }
         return cached?.takeIf { it.login.equals(login, true) }
     }
+
+    /** Whatever is on disk, whoever it belongs to. For installs that predate the account being a stored choice. */
+    @Synchronized fun onDisk(): Snapshot? = decode(file) ?: decode(backup)
 
     @Synchronized fun write(s: Snapshot) {
         dir.mkdirs()

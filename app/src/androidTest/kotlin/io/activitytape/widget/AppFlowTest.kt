@@ -149,20 +149,30 @@ class AppFlowTest {
         assertTrue("atlas still listed after hiding", gone)
     }
 
-    private class Frames(val ms: List<Double>) {
-        private fun pct(p: Double) = if (ms.isEmpty()) -1.0 else ms.sorted()[((ms.size - 1) * p).toInt()]
+    /**
+     * [ms] is each frame's whole duration. [ui] is only what the app's own main thread spent on it (input, animation, measure,
+     * layout, draw), which is what the app controls: the rest depends on the GPU, and the emulator's is not a phone's.
+     */
+    private class Frames(val ms: List<Double>, val ui: List<Double> = emptyList()) {
+        private fun pct(v: List<Double>, p: Double) = if (v.isEmpty()) -1.0 else v.sorted()[((v.size - 1) * p).toInt()]
         val total get() = ms.size
-        val p50 get() = pct(0.5)
-        val p90 get() = pct(0.9)
-        val p95 get() = pct(0.95)
+        val p50 get() = pct(ms, 0.5)
+        val p90 get() = pct(ms, 0.9)
+        val p95 get() = pct(ms, 0.95)
         val janky get() = if (ms.isEmpty()) 0 else 100 * ms.count { it > 16.7 } / ms.size
-        override fun toString() = "frames=$total janky=$janky% p50=${"%.1f".format(p50)}ms p90=${"%.1f".format(p90)}ms p95=${"%.1f".format(p95)}ms"
+        override fun toString() = "frames=$total janky=$janky% p50=${"%.1f".format(p50)}ms p90=${"%.1f".format(p90)}ms p95=${"%.1f".format(p95)}ms max=${"%.1f".format(ms.maxOrNull() ?: -1.0)}ms" +
+            " ui(p50=${"%.1f".format(pct(ui, 0.5))} p95=${"%.1f".format(pct(ui, 0.95))} max=${"%.1f".format(ui.maxOrNull() ?: -1.0)})"
     }
 
     /** Collects per-frame durations from the window's own FrameMetrics while [block] drives the UI. */
     private fun measure(block: () -> Unit): Frames {
         val ms = java.util.Collections.synchronizedList(ArrayList<Double>())
-        val listener = android.view.Window.OnFrameMetricsAvailableListener { _, fm, _ -> ms += fm.getMetric(android.view.FrameMetrics.TOTAL_DURATION) / 1_000_000.0 }
+        val ui = java.util.Collections.synchronizedList(ArrayList<Double>())
+        val listener = android.view.Window.OnFrameMetricsAvailableListener { _, fm, _ ->
+            ms += fm.getMetric(android.view.FrameMetrics.TOTAL_DURATION) / 1_000_000.0
+            ui += (fm.getMetric(android.view.FrameMetrics.INPUT_HANDLING_DURATION) + fm.getMetric(android.view.FrameMetrics.ANIMATION_DURATION) +
+                fm.getMetric(android.view.FrameMetrics.LAYOUT_MEASURE_DURATION) + fm.getMetric(android.view.FrameMetrics.DRAW_DURATION)) / 1_000_000.0
+        }
         // The activity can be recreated after launch (configuration/theme changes), so ask for the one that is resumed *now*.
         var win: android.view.Window? = null
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
@@ -182,7 +192,7 @@ class AppFlowTest {
                 if (n != last) { last = n; quietSince = System.currentTimeMillis() } else if (System.currentTimeMillis() - quietSince > 1_500) break
             }
         } finally { InstrumentationRegistry.getInstrumentation().runOnMainSync { w0.removeOnFrameMetricsAvailableListener(listener) } }
-        return Frames(ArrayList(ms))
+        return Frames(ArrayList(ms), ArrayList(ui))
     }
 
     /**

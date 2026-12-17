@@ -28,29 +28,10 @@ private val SheetTop = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
 private val SheetBottom = RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp)
 private val DATE = DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH).withZone(Ist.ZONE)
 
-/** Learning progress read from the account's public Deep-ML repository (progress.json). Hidden when there is none. */
+/** Progress read from the account's public Deep-ML repository (`progress.json`). Reached only when that file was found. */
 @Composable
-fun TrailPage(learning: Learning?, today: java.time.LocalDate, repoSetting: String, login: String, bottomInset: Dp, stale: Boolean, sync: io.activitytape.widget.SyncState, onOpenSettings: () -> Unit) {
+fun TrailPage(learning: Learning, today: java.time.LocalDate, bottomInset: Dp, stale: Boolean) {
     val c = LocalColors.current
-    if (learning == null || learning.items.isEmpty()) {
-        Column(Modifier.fillMaxSize()) {
-            Column(Modifier.fillMaxWidth().clip(SheetTop).background(c.paper).padding(28.dp).padding(bottom = 40.dp)) {
-                Caps("TRAIL")
-                Spacer(Modifier.height(10.dp))
-                Txt(when {
-                    repoSetting.isBlank() -> "Trail is off."
-                    sync is io.activitytape.widget.SyncState.Running -> "Reading progress…"
-                    learning != null -> "No problems solved yet."
-                    else -> "Progress unavailable."
-                }, Type.headline(28.sp))
-                Spacer(Modifier.height(8.dp))
-                Txt("Punctum looks for a public repository named “${repoSetting.ifBlank { "deep-ml" }}” under $login with a progress.json file written by Deep-ML. When it exists, your solved problems appear here.", Type.body(), color = c.soft)
-                Spacer(Modifier.height(20.dp))
-                PunchButton("CHANGE REPOSITORY", filled = false, onClick = onOpenSettings)
-            }
-        }
-        return
-    }
     val stats = remember(learning, today) { LearningStats(learning, today) }
     val uri = LocalUriHandler.current
     val last30 = remember(stats) { stats.lastDays(30) }
@@ -105,7 +86,7 @@ fun TrailPage(learning: Learning?, today: java.time.LocalDate, repoSetting: Stri
         }
         item {
             Column(Modifier.fillMaxWidth().clip(SheetBottom).background(c.paper).padding(24.dp)) {
-                Txt("Read from ${learning.repo}/progress.json${if (learning.generatedMs > 0) ", generated ${DATE.format(Instant.ofEpochMilli(learning.generatedMs))}" else ""}. Nothing is written back.", Type.data(11.sp), color = c.soft)
+                Txt("${learning.repo}/progress.json${if (learning.generatedMs > 0) " · ${DATE.format(Instant.ofEpochMilli(learning.generatedMs))}" else ""}", Type.data(11.sp), color = c.soft)
             }
         }
     }

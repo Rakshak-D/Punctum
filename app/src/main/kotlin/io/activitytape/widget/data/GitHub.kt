@@ -145,15 +145,23 @@ class GitHub(private val http: Http, private val sleep: (Long) -> Unit = { Threa
         }
     }
 
-    class Window(val commits: List<Commit>, val complete: Boolean, val oldestDay: LocalDate?)
+    /**
+     * What a commit search established. [verifiedFrom] is the first IST day whose commits are all in [commits]: the
+     * requested start when [status] is COMPLETE, one day after the oldest commit received when the results were cut off
+     * (they arrive newest first, so everything newer than the cut is present), and null when nothing can be trusted.
+     */
+    class Window(val commits: List<Commit>, val status: Status, val verifiedFrom: LocalDate?, val total: Int) {
+        enum class Status { COMPLETE, TRUNCATED, UNCERTAIN }
+        val complete: Boolean get() = status == Status.COMPLETE
+    }
 
     /**
-     * Commits authored in the IST days [from]..[to]. GitHub's date qualifier is UTC, so the query is widened
-     * by a day on both sides and results are filtered by IST day on the way in.
+     * Commits authored in the IST days [from]..[to]. The query uses exact IST bounds, so no neighbouring day is fetched
+     * and results are never post-filtered into a different window than the one that was counted.
      */
     fun commitsBetween(login: String, from: LocalDate, to: LocalDate, maxPages: Int, maxWaitMs: Long = 20_000): Window {
-        val q = enc("author:$login author-date:${from.minusDays(1)}..${to.plusDays(1)}")
-        val acc = LinkedHashMap<String, Commit>(); var total = 0; var seen = 0; var complete = false; var uncertain = false
+        val q = enc("author:$login author-date:${from}T00:00:00+05:30..${to}T23:59:59+05:30")
+        val acc = LinkedHashMap<String, Commit>(); var total = 0; var seen = 0; var uncertain = false
         val keys = HashSet<String>()
         for (page in 1..maxPages) {
             val r = fetch("https://api.github.com/search/commits?q=$q&sort=author-date&order=desc&per_page=100&page=$page", true, maxWaitMs)
@@ -163,10 +171,14 @@ class GitHub(private val http: Http, private val sleep: (Long) -> Unit = { Threa
             p.commits.forEach { if (!keys.add(it.key)) uncertain = true }
             seen += p.rawCount
             for (c in p.commits) if (c.day in from..to) acc.putIfAbsent(c.key, c)
-            if (p.rawCount < 100 || seen >= minOf(total, 1000)) { complete = !uncertain && seen == total && total <= 1000; break }
+            if (p.rawCount < 100 || seen >= minOf(total, 1000)) break
         }
         val list = acc.values.sortedByDescending { it.epochMs }
-        return Window(list, complete, list.lastOrNull()?.day)
+        return when {
+            uncertain -> Window(list, Window.Status.UNCERTAIN, null, total)
+            seen == total && total <= 1000 -> Window(list, Window.Status.COMPLETE, from, total)
+            else -> Window(list, Window.Status.TRUNCATED, list.lastOrNull()?.day?.plusDays(1)?.takeIf { !it.isAfter(to) }, total)
+        }
     }
 
     fun pulls(login: String, today: LocalDate): Pulls? = try {

@@ -59,7 +59,7 @@ fun RhythmPage(activity: Activity?, bottomInset: Dp) {
         }
         item {
             TextBlock(Modifier.clip(SheetBottom), top = 18.dp, bottom = 24.dp) {
-                Txt("These sentences are generated on the phone from your indexed commits with fixed rules. Nothing is sent anywhere and no model is involved.", Type.data(11.sp), color = c.soft)
+                Txt("Worked out on this phone from your indexed commits by fixed rules. Nothing leaves the device.", Type.data(11.sp), color = c.soft)
             }
         }
     }
