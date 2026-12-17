@@ -39,6 +39,10 @@ fun PunctumRoot(vm: MainViewModel, requestedDay: LocalDate?, onDayConsumed: () -
     val stored by vm.snapshot.collectAsState()
     val snapshot = stored?.takeIf { it.login.equals(prefs.login, true) }
     var reading by rememberSaveable { mutableIntStateOf(0) }
+    // A sync that ends well sends the reading head across the tape once.
+    var passes by remember { mutableIntStateOf(0) }
+    var wasRunning by remember { mutableStateOf(false) }
+    LaunchedEffect(sync) { if (sync is SyncState.Running) wasRunning = true else { if (wasRunning && sync is SyncState.Idle) passes++; wasRunning = false } }
     val c = LocalColors.current
 
     // Trail only exists for someone whose Deep-ML progress file was found.
@@ -51,21 +55,22 @@ fun PunctumRoot(vm: MainViewModel, requestedDay: LocalDate?, onDayConsumed: () -
     val scope = rememberCoroutineScope()
     var selectedEpoch by rememberSaveable(prefs.login) { mutableStateOf<Long?>(null) }
     var settingsOpen by rememberSaveable { mutableStateOf(false) }
+    var aboutOpen by rememberSaveable { mutableStateOf(false) }
     val today = activity?.today ?: Ist.today()
     val selected = selectedEpoch?.let(LocalDate::ofEpochDay)?.takeIf { it in today.minusDays(179)..today } ?: today
 
-    LaunchedEffect(requestedDay) { requestedDay?.let { reading++; selectedEpoch = it.takeUnless { date -> date == today }?.toEpochDay(); pager.scrollToPage(0); settingsOpen = false; onDayConsumed() } }
+    LaunchedEffect(requestedDay) { requestedDay?.let { reading++; selectedEpoch = it.takeUnless { date -> date == today }?.toEpochDay(); pager.scrollToPage(0); settingsOpen = false; aboutOpen = false; onDayConsumed() } }
 
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding().coerceAtLeast(24.dp)
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
-    Box(Modifier.fillMaxSize().readingDesk(c).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)), contentAlignment = Alignment.TopCenter) {
+    Box(Modifier.fillMaxSize().aurora(c) { pager.currentPage + pager.currentPageOffsetFraction }.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)), contentAlignment = Alignment.TopCenter) {
         Column(Modifier.widthIn(max = 680.dp).fillMaxSize().padding(top = top)) {
             Header(prefs.login, tabs, sync, pager.currentPage, { pager.currentPageOffsetFraction }, onTab = { scope.launch { if (reduce) pager.scrollToPage(it) else pager.animateScrollToPage(it) } }, onSync = vm::syncNow, onSettings = { settingsOpen = true })
             HorizontalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1, key = { it }) { page ->
                 Box(Modifier.padding(horizontal = 12.dp)) {
                     when (page) {
-                        0 -> key(prefs.login, reading) { TapePage(activity, sync, prefs.login, selected, arrivals, { selectedEpoch = it.takeUnless { date -> date == today }?.toEpochDay() }, vm::syncNow, bottom, vm::setLogin, prefs.syncHours == 0, prefs.hidden.size) }
+                        0 -> key(prefs.login, reading) { TapePage(activity, sync, prefs.login, selected, arrivals, { selectedEpoch = it.takeUnless { date -> date == today }?.toEpochDay() }, vm::syncNow, bottom, vm::setLogin, prefs.syncHours == 0, prefs.hidden.size, passes) }
                         1 -> RhythmPage(activity, bottom) { day -> reading++; selectedEpoch = day.takeUnless { it == today }?.toEpochDay(); scope.launch { if (reduce) pager.scrollToPage(0) else pager.animateScrollToPage(0) } }
                         2 -> ReposPage(activity, prefs.hidden, vm::toggleRepo, vm::showAllRepos, bottom)
                         else -> if (learning != null) TrailPage(learning, today, bottom, snapshot.learningStale)
@@ -75,11 +80,16 @@ fun PunctumRoot(vm: MainViewModel, requestedDay: LocalDate?, onDayConsumed: () -
         }
         AnimatedVisibility(settingsOpen, enter = slideInVertically(if (LocalReduceMotion.current) tween(0) else tween(320, easing = FastOutSlowInEasing)) { it } + fadeIn(tween(if (reduce) 0 else 120)),
             exit = slideOutVertically(if (LocalReduceMotion.current) tween(0) else tween(240)) { it } + fadeOut(tween(if (reduce) 0 else 120))) {
-            BackHandler { settingsOpen = false }
+            BackHandler(enabled = !aboutOpen) { settingsOpen = false }
             SettingsScreen(prefs, sync, snapshot, activity, SettingsActions(
                 onLogin = vm::setLogin, onTheme = vm::setTheme, onPalette = vm::setPalette, onHaptics = vm::setHaptics, onSyncHours = vm::setSyncHours,
-                onSyncNow = vm::syncNow, onLearningRepo = vm::setLearningRepo, onShowAll = vm::showAllRepos, onClearCache = vm::clearCache,
+                onSyncNow = vm::syncNow, onLearningRepo = vm::setLearningRepo, onShowAll = vm::showAllRepos, onClearCache = vm::clearCache, onAbout = { aboutOpen = true },
             ), { settingsOpen = false }, top + 12.dp, bottom)
+        }
+        AnimatedVisibility(aboutOpen, enter = slideInVertically(if (reduce) tween(0) else tween(320, easing = FastOutSlowInEasing)) { it } + fadeIn(tween(if (reduce) 0 else 120)),
+            exit = slideOutVertically(if (reduce) tween(0) else tween(240)) { it } + fadeOut(tween(if (reduce) 0 else 120))) {
+            BackHandler { aboutOpen = false }
+            AboutScreen({ aboutOpen = false }, top + 12.dp, bottom)
         }
     }
 }
@@ -87,7 +97,7 @@ fun PunctumRoot(vm: MainViewModel, requestedDay: LocalDate?, onDayConsumed: () -
 @Composable
 private fun Header(login: String, tabs: List<String>, sync: SyncState, page: Int, offset: () -> Float, onTab: (Int) -> Unit, onSync: () -> Unit, onSettings: () -> Unit) {
     val c = LocalColors.current
-    val reverse = c.reverse
+    val reverse = c.onDesk
     val height = androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.height
     val compact = height in 1 until with(LocalDensity.current) { 500.dp.roundToPx() }
     Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {

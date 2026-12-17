@@ -21,6 +21,13 @@ object Reader {
         drawPath(Path().apply { moveTo(x, tapeBottom + g); lineTo(x - half, tapeBottom + g + h); lineTo(x + half, tapeBottom + g + h); close() }, color)
     }
 
+    /** The same two pawls turned on their side, closing on a row from its left and right ends. */
+    fun DrawScope.pawlsAcross(y: Float, left: Float, right: Float, color: Color, size: Dp, gap: Dp = Dp(1.5f)) {
+        val h = size.toPx(); val half = h * 0.78f; val g = gap.toPx()
+        drawPath(Path().apply { moveTo(left - g, y); lineTo(left - g - h, y - half); lineTo(left - g - h, y + half); close() }, color)
+        drawPath(Path().apply { moveTo(right + g, y); lineTo(right + g + h, y - half); lineTo(right + g + h, y + half); close() }, color)
+    }
+
     /** A hole that is being read: filled with the accent. [r] is the hole's own radius, or a dimple's when the position is empty. */
     fun DrawScope.lit(center: Offset, r: Float, color: Color) = drawCircle(color, r, center)
 }

@@ -1,6 +1,11 @@
 package io.activitytape.widget.ui
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.*
@@ -34,41 +39,28 @@ private val SheetBottom = RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28
 @Composable
 fun RhythmPage(activity: Activity?, bottomInset: Dp, onOpenDay: (java.time.LocalDate) -> Unit = {}) {
     val c = LocalColors.current
-    if (activity == null || activity.total == 0) { Placeholder("RHYTHM", "Your rhythm appears once there is something to read.", "Sync some activity first and this page will show when you tend to work."); return }
+    if (activity == null || activity.total == 0) { Placeholder(Feed.BLANK, "Nothing to read yet"); return }
     val r = remember(activity) { activity.rhythm() }
     val insights = remember(activity) { activity.insights() }
     val lead = insights.firstOrNull { it.id == "rhythm" }
-    // The lead sentence and the week comparison are already on this page as charts; what is left are facts nothing else shows.
+    // The lead and the week comparison are already on this page as charts; what is left are facts nothing else shows.
     val readings = remember(insights) { insights.filter { it.id != "rhythm" && it.id != "week" && it.figure.isNotEmpty() } }
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = bottomInset + 28.dp)) {
         item {
-            TextBlock(Modifier.clip(SheetTop), top = 22.dp, bottom = 8.dp) {
-                if (!activity.covers(r.days)) Caps("PARTIAL · INDEXED COMMITS ONLY", color = c.accent, maxLines = 2)
-                Caps("RHYTHM · LAST ${dayCount(r.days).uppercase()} · IST")
+            TextBlock(Modifier.clip(SheetTop), top = 22.dp, bottom = 6.dp) {
+                Caps(if (!activity.covers(r.days)) "${dayCount(r.days).uppercase()} · PARTIAL" else dayCount(r.days).uppercase(), color = if (!activity.covers(r.days)) c.accent else c.soft)
                 Spacer(Modifier.height(10.dp))
                 Txt(lead?.title ?: "When you work", Type.headline(32.sp))
-                if (lead != null) { Spacer(Modifier.height(8.dp)); Txt(lead.body, Type.body(), color = c.soft) }
             }
         }
-        item { Section("EVERY HOUR, EVERY WEEKDAY") { PunchCard(r) } }
-        item {
-            val blocks = IntArray(TRACKS) { b -> r.hourly[b * 3] + r.hourly[b * 3 + 1] + r.hourly[b * 3 + 2] }
-            Section("TIME OF DAY") { StackedHoles(blocks, List(TRACKS) { "%02d".format(it * 3) }, "commits per three-hour block", 120.dp,
-                readouts = List(TRACKS) { "%02d:00–%02d:00 · %d".format(it * 3, (it * 3 + 3) % 24, blocks[it]) }) }
-        }
-        item { Section("WEEKDAY") { StackedHoles(r.weekday, DAYS.map { it.take(3) }, "commits per weekday", 120.dp, names = DAYS,
-            readouts = DAYS.mapIndexed { i, d -> "$d · ${r.weekday[i]}" }) } }
-        if (activity.covers(7)) item { Section("THIS WEEK AGAINST LAST") { WeekCompareRows(activity, onOpenDay) } }
+        item { RhythmCard(r) }
+        if (activity.covers(7)) item { Section("") { WeekCompareRows(activity, onOpenDay) } }
         if (readings.isNotEmpty()) {
-            item { TextBlock(top = 26.dp, bottom = 6.dp) { Caps("READINGS", size = 9.5.sp) } }
+            item { TextBlock(top = 18.dp, bottom = 0.dp) { Spacer(Modifier.height(1.dp)) } }
             items(readings, key = { it.id }) { Reading(it, onOpenDay) }
         }
-        item {
-            TextBlock(Modifier.clip(SheetBottom), top = 18.dp, bottom = 24.dp) {
-                Txt("Worked out on this phone. Nothing leaves it.", Type.data(11.sp), color = c.soft)
-            }
-        }
+        item { TextBlock(Modifier.clip(SheetBottom), top = 24.dp) {} }
     }
 }
 
@@ -97,132 +89,169 @@ private fun Reading(i: Insight, onOpenDay: (java.time.LocalDate) -> Unit) {
 @Composable
 internal fun Section(title: String, content: @Composable () -> Unit) {
     Column(Modifier.fillMaxWidth()) {
-        TextBlock(top = 26.dp, bottom = 10.dp) { Caps(title, size = 9.5.sp) }
+        if (title.isNotEmpty()) TextBlock(top = 26.dp, bottom = 10.dp) { Caps(title, size = 9.5.sp) } else TextBlock(top = 18.dp) {}
         content()
     }
 }
 
-/** 7 weekdays × 24 hours. Hole area follows commit count; touch or drag reads out a cell. */
-@Composable
-private fun PunchCard(r: Rhythm) {
-    val c = LocalColors.current
-    val measurer = rememberTextMeasurer()
-    val tick = rememberTick()
-    var cell by remember { mutableIntStateOf(-1) }
-    val peak = max(1, r.peakGrid)
-    fun shift(delta: Int): Boolean {
-        cell = if (cell < 0) r.grid.indexOf(r.peakGrid) else (cell + delta + r.grid.size) % r.grid.size
-        return true
-    }
-    val labelW = if (androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.3f) 52.dp else 34.dp; val labelStyle = Type.caps().copy(color = c.soft, fontSize = 8.5.sp)
-    val rowDp = 26.dp
-    Column {
-        TextBlock(bottom = 8.dp) {
-            val readout = if (cell < 0) "Touch to read · peak ${r.peakGrid}" else "${DAYS[cell / 24]} ${"%02d".format(cell % 24)}:00 · ${spokenCount(r.grid[cell].toString())}"
-            Caps(readout, color = if (cell < 0) c.soft else c.accent, size = 9.5.sp)
-        }
-        Box(
-            Modifier.fillMaxWidth().height(rowDp * 7 + 26.dp)
-                .semantics { contentDescription = "Punch card by weekday and hour. Peak ${spokenCount(r.peakGrid.toString())}."
-                    if (cell >= 0) stateDescription = "${DAYS[cell / 24]} ${cell % 24}:00, ${spokenCount(r.grid[cell].toString())}"
-                    customActions = listOf(
-                        CustomAccessibilityAction("Next hour") { shift(1) },
-                        CustomAccessibilityAction("Previous hour") { shift(-1) },
-                        CustomAccessibilityAction("Next weekday") { shift(24) },
-                    )
-                }
-                .pointerInput(r) {
-                    val inset = Inset.toPx(); val lw = labelW.toPx()
-                    fun at(o: Offset): Int { val w = (size.width - 2 * inset - lw) / 24f; val h = rowDp.toPx(); val col = kotlin.math.floor((o.x - inset - lw) / w).toInt(); val row = (o.y / h).toInt(); return if (col in 0..23 && row in 0..6) row * 24 + col else -1 }
-                    awaitEachGesture {
-                        val down = awaitFirstDown(requireUnconsumed = false)
-                        var i = at(down.position); if (i != cell) { cell = i; if (i >= 0) tick() }
-                        do {
-                            val ev = awaitPointerEvent(); val ch = ev.changes.firstOrNull() ?: break
-                            if (ch.isConsumed) break
-                            val drag = ch.position - down.position
-                            if (kotlin.math.abs(drag.x) > viewConfiguration.touchSlop && kotlin.math.abs(drag.x) > kotlin.math.abs(drag.y)) ch.consume()
-                            i = at(ch.position); if (i != cell) { cell = i; if (i >= 0) tick() }
-                        } while (ch.pressed)
-                    }
-                },
-        ) {
-            val inset = Inset
-            PaperLayer(Modifier.matchParentSize(),
-                build = {
-                    val ins = inset.toPx(); val lw = labelW.toPx(); val rowH = rowDp.toPx(); val colW = (size.width - 2 * ins - lw) / 24f; val unit = min(colW, rowH)
-                    for (row in 0 until 7) {
-                        val l = measurer.measure(DAYS[row], labelStyle); drawText(l, topLeft = Offset(ins, row * rowH + (rowH - l.size.height) / 2f))
-                        for (col in 0 until 24) {
-                            val n = r.grid[row * 24 + col]; val ctr = Offset(ins + lw + colW * (col + 0.5f), rowH * (row + 0.5f))
-                            if (n > 0) punch(ctr, unit * (0.12f + 0.36f * sqrt(n / peak.toFloat()))) else drawCircle(c.ink.copy(alpha = 0.16f), 0.9.dp.toPx(), ctr)
-                        }
-                    }
-                    for (h in listOf(0, 6, 12, 18)) { val l = measurer.measure("%02d".format(h), labelStyle); drawText(l, topLeft = Offset(ins + lw + colW * h, 7 * rowH + 6.dp.toPx())) }
-                },
-                overlay = {
-                    if (cell >= 0) {
-                        val ins = inset.toPx(); val lw = labelW.toPx(); val rowH = rowDp.toPx(); val colW = (size.width - 2 * ins - lw) / 24f; val unit = min(colW, rowH)
-                        val n = r.grid[cell]; val ctr = Offset(ins + lw + colW * (cell % 24 + 0.5f), rowH * (cell / 24 + 0.5f))
-                        with(Reader) {
-                            lit(ctr, if (n > 0) unit * (0.12f + 0.36f * sqrt(n / peak.toFloat())) else 1.3.dp.toPx(), c.accent)
-                            pawls(ctr.x, rowH * (cell / 24) + 1.dp.toPx(), rowH * (cell / 24 + 1) - 1.dp.toPx(), c.accent, 3.5.dp, 0.dp)
-                        }
-                    }
-                })
+private sealed interface Pick {
+    data class Cell(val index: Int) : Pick       // weekday * 24 + hour
+    data class Hour(val hour: Int) : Pick
+    data class Weekday(val row: Int) : Pick
+}
+
+/** Where the rhythm card puts things, so drawing and touch agree. */
+private class CardGeo(val width: Float, val d: Float, labelScale: Float) {
+    val ins = Inset.value * d
+    val labelW = (if (labelScale > 1.3f) 52f else 32f) * d
+    val meterW = 40f * d
+    val gridL = ins + labelW
+    val gridR = width - ins - meterW
+    val colW = (gridR - gridL) / 24f
+    val rowH = 26f * d
+    val gridH = rowH * 7
+    val stackTop = gridH + 14f * d
+    val stackH = 54f * d
+    val labelTop = stackTop + stackH + 6f * d
+    val height = labelTop + 18f * d
+    val unit = min(colW, rowH)
+    fun x(h: Int) = gridL + colW * (h + 0.5f)
+    fun y(row: Int) = rowH * (row + 0.5f)
+    fun pick(o: Offset): Pick? {
+        val col = floor((o.x - gridL) / colW).toInt()
+        return when {
+            o.y in 0f..gridH && col in 0..23 -> Pick.Cell(((o.y / rowH).toInt().coerceIn(0, 6)) * 24 + col)
+            o.y > gridH && o.y <= labelTop && col in 0..23 -> Pick.Hour(col)
+            o.y in 0f..gridH && o.x >= gridR -> Pick.Weekday((o.y / rowH).toInt().coerceIn(0, 6))
+            else -> null
         }
     }
 }
 
 /**
- * Columns of holes stacked from the bottom: a histogram made of the same material as everything else.
- * With [readouts], touching or dragging reads a column out, in the same way the tape does.
+ * One chart for the whole rhythm: 7 weekdays by 24 hours, with the totals for each hour punched beneath their columns and the
+ * totals for each weekday beside their rows. Touch a cell, a column or a row and the reader closes on it.
  */
 @Composable
-internal fun StackedHoles(values: IntArray, labels: List<String>, what: String, height: Dp, names: List<String>? = null, readouts: List<String>? = null) {
-    val c = LocalColors.current; val measurer = rememberTextMeasurer(); val tick = rememberTick()
-    val max = max(1, values.max())
-    var picked by remember(values.contentHashCode()) { mutableIntStateOf(-1) }
-    val desc = what + ": " + values.indices.joinToString(", ") { "${names?.get(it) ?: labels[it]} ${values[it]}" }
+private fun RhythmCard(r: Rhythm) {
+    val c = LocalColors.current
+    val measurer = rememberTextMeasurer()
+    val tick = rememberTick()
+    val reduce = LocalReduceMotion.current
+    val peakCell = remember(r) { r.grid.indexOf(r.peakGrid).coerceAtLeast(0) }
+    var pick by remember(r) { mutableStateOf<Pick?>(null) }
+    // On arrival the reader slides across the card and settles on the busiest hour: the chart shows how to be read.
+    val glide = remember(r) { Animatable(if (reduce) 1f else 0f) }
+    LaunchedEffect(r) { if (!reduce) { glide.snapTo(0f); kotlinx.coroutines.delay(250); glide.animateTo(1f, tween(1100, easing = FastOutSlowInEasing)) } }
+    val shown = pick ?: Pick.Cell(peakCell)
+    val peak = max(1, r.peakGrid)
+    val peakHour = max(1, r.hourly.max()); val peakDay = max(1, r.weekday.max())
+    val readout = when (val p = shown) {
+        is Pick.Cell -> "${DAYS[p.index / 24]} ${"%02d".format(p.index % 24)}:00 · ${r.grid[p.index]}" + if (pick == null) "  ·  BUSIEST" else ""
+        is Pick.Hour -> "${"%02d".format(p.hour)}:00 · ${r.hourly[p.hour]} · ${(r.hourly[p.hour] * 100f / max(1, r.total)).roundToInt()}%"
+        is Pick.Weekday -> "${DAYS[p.row]} · ${r.weekday[p.row]} · ${(r.weekday[p.row] * 100f / max(1, r.total)).roundToInt()}%"
+    }
+    val spoken = when (val p = shown) {
+        is Pick.Cell -> "${DAYS[p.index / 24]} ${p.index % 24}:00, ${spokenCount(r.grid[p.index].toString())}"
+        is Pick.Hour -> "Every ${p.hour}:00 hour, ${spokenCount(r.hourly[p.hour].toString())}"
+        is Pick.Weekday -> "Every ${DAYS[p.row]}, ${spokenCount(r.weekday[p.row].toString())}"
+    }
+    fun step(delta: Int, byDay: Boolean): Boolean {
+        val cur = (pick as? Pick.Cell)?.index ?: peakCell
+        pick = Pick.Cell((cur + if (byDay) delta * 24 else delta + 168) % 168); return true
+    }
+    val labelStyle = Type.caps().copy(color = c.soft, fontSize = 8.5.sp)
+    val d = androidx.compose.ui.platform.LocalDensity.current
+    val labelScale = d.fontScale
     Column {
-        if (readouts != null) TextBlock(bottom = 6.dp) { Caps(if (picked < 0) "PEAK " + readouts[values.indices.maxBy { values[it] }] else readouts[picked], color = if (picked < 0) c.soft else c.accent, size = 9.5.sp) }
-        Box(Modifier.fillMaxWidth().height(height)
-            .semantics { contentDescription = desc }
-            .then(if (readouts == null) Modifier else Modifier.pointerInput(values.contentHashCode()) {
-                val ins = Inset.toPx()
-                fun at(x: Float): Int = (((x - ins) / ((size.width - 2 * ins) / values.size)).toInt()).takeIf { x >= ins && it in values.indices } ?: -1
-                awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false)
-                    var i = at(down.position.x); if (i != picked) { picked = i; if (i >= 0) tick() }
-                    do {
-                        val ev = awaitPointerEvent(); val ch = ev.changes.firstOrNull() ?: break
-                        if (ch.isConsumed) break
-                        val drag = ch.position - down.position
-                        if (kotlin.math.abs(drag.x) > viewConfiguration.touchSlop && kotlin.math.abs(drag.x) > kotlin.math.abs(drag.y)) ch.consume()
-                        i = at(ch.position.x); if (i != picked) { picked = i; if (i >= 0) tick() }
-                    } while (ch.pressed)
+        TextBlock(top = 18.dp, bottom = 8.dp) {
+            Caps(readout, color = if (pick == null) c.soft else c.accent, size = 9.5.sp, maxLines = 2)
+        }
+        Box(
+            Modifier.fillMaxWidth().height(with(d) { CardGeo(1000f, density, labelScale).height.toDp() })
+                .semantics {
+                    contentDescription = "Punch card of commits by weekday and hour, with totals for each. Busiest ${DAYS[peakCell / 24]} ${peakCell % 24}:00."
+                    stateDescription = spoken
+                    customActions = listOf(
+                        CustomAccessibilityAction("Next hour") { step(1, false) }, CustomAccessibilityAction("Previous hour") { step(-1, false) },
+                        CustomAccessibilityAction("Next weekday") { step(1, true) }, CustomAccessibilityAction("Previous weekday") { step(6, true) },
+                    )
                 }
-            })) {
-            PaperLayer(Modifier.matchParentSize(), build = {
-                val ins = Inset.toPx(); val n = values.size; val colW = (size.width - 2 * ins) / n; val labelH = 24.dp.toPx(); val area = size.height - labelH; val rows = 8; val rowH = area / rows; val unit = min(colW * 0.9f, rowH)
-                val st = Type.caps().copy(color = c.soft, fontSize = 8.5.sp)
-                for (i in 0 until n) {
-                    val holes = ceil(values[i] * rows.toFloat() / max).toInt().coerceIn(if (values[i] > 0) 1 else 0, rows)
-                    for (k in 0 until rows) {
-                        val ctr = Offset(ins + colW * (i + 0.5f), area - rowH * (k + 0.5f))
-                        if (k < holes) punch(ctr, unit * 0.40f) else drawCircle(c.ink.copy(alpha = 0.14f), 0.9.dp.toPx(), ctr)
+                .pointerInput(r) {
+                    val g = CardGeo(size.width.toFloat(), density, labelScale)
+                    fun set(o: Offset) { val p = g.pick(o); if (p != null && p != pick) { pick = p; tick() } }
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        set(down.position)
+                        do {
+                            val ev = awaitPointerEvent(); val ch = ev.changes.firstOrNull() ?: break
+                            if (ch.isConsumed) break
+                            val drag = ch.position - down.position
+                            if (abs(drag.x) > viewConfiguration.touchSlop && abs(drag.x) > abs(drag.y)) ch.consume()
+                            set(ch.position)
+                        } while (ch.pressed)
                     }
-                    val l = measurer.measure(labels[i], st); drawText(l, topLeft = Offset(ins + colW * (i + 0.5f) - l.size.width / 2f, area + 8.dp.toPx()))
-                }
-            }, overlay = {
-                if (picked >= 0) {
-                    val ins = Inset.toPx(); val n = values.size; val colW = (size.width - 2 * ins) / n; val labelH = 24.dp.toPx(); val area = size.height - labelH; val rows = 8; val rowH = area / rows; val unit = min(colW * 0.9f, rowH)
-                    val holes = ceil(values[picked] * rows.toFloat() / max).toInt().coerceIn(if (values[picked] > 0) 1 else 0, rows)
-                    val x = ins + colW * (picked + 0.5f)
-                    for (k in 0 until rows) with(Reader) { lit(Offset(x, area - rowH * (k + 0.5f)), if (k < holes) unit * 0.40f else 1.3.dp.toPx(), c.accent) }
-                    with(Reader) { pawls(x, 0f, area, c.accent, 4.dp, 0.dp) }
-                }
-            })
+                },
+        ) {
+            PaperLayer(Modifier.matchParentSize(),
+                build = {
+                    val g = CardGeo(size.width, density, labelScale)
+                    for (row in 0 until 7) {
+                        val l = measurer.measure(DAYS[row], labelStyle); drawText(l, topLeft = Offset(g.ins, g.y(row) - l.size.height / 2f))
+                        for (col in 0 until 24) {
+                            val n = r.grid[row * 24 + col]; val ctr = Offset(g.x(col), g.y(row))
+                            if (n > 0) punch(ctr, g.unit * (0.12f + 0.36f * sqrt(n / peak.toFloat()))) else drawCircle(c.ink.copy(alpha = 0.16f), 0.9.dp.toPx(), ctr)
+                        }
+                        // the weekday's total: four slots, as many cut as its share of the busiest day
+                        val cut = ceil(r.weekday[row] * 4f / peakDay).toInt().coerceIn(if (r.weekday[row] > 0) 1 else 0, 4)
+                        for (k in 0 until 4) {
+                            val ctr = Offset(g.gridR + 10.dp.toPx() + k * 8.dp.toPx(), g.y(row))
+                            if (k < cut) punch(ctr, 3.2.dp.toPx()) else drawCircle(c.ink.copy(alpha = 0.16f), 0.9.dp.toPx(), ctr)
+                        }
+                    }
+                    // the hour's total: a stack of holes under its column
+                    val rows = 5; val cell = g.stackH / rows
+                    for (col in 0 until 24) {
+                        val cut = ceil(r.hourly[col] * rows.toFloat() / peakHour).toInt().coerceIn(if (r.hourly[col] > 0) 1 else 0, rows)
+                        for (k in 0 until rows) {
+                            val ctr = Offset(g.x(col), g.stackTop + g.stackH - cell * (k + 0.5f))
+                            if (k < cut) punch(ctr, min(g.colW, cell) * 0.36f) else drawCircle(c.ink.copy(alpha = 0.14f), 0.9.dp.toPx(), ctr)
+                        }
+                    }
+                    for (h in listOf(0, 6, 12, 18)) { val l = measurer.measure("%02d".format(h), labelStyle); drawText(l, topLeft = Offset(g.x(h) - l.size.width / 2f, g.labelTop)) }
+                },
+                overlay = {
+                    val g = CardGeo(size.width, density, labelScale)
+                    val g0 = glide.value
+                    val sel = if (pick == null && g0 < 1f) null else shown
+                    val rows = 5; val cell = g.stackH / rows
+                    fun cellR(n: Int) = if (n > 0) g.unit * (0.12f + 0.36f * sqrt(n / peak.toFloat())) else 1.3.dp.toPx()
+                    when (sel) {
+                        is Pick.Cell -> {
+                            val row = sel.index / 24; val col = sel.index % 24
+                            with(Reader) { lit(Offset(g.x(col), g.y(row)), cellR(r.grid[sel.index]), c.accent); pawls(g.x(col), g.rowH * row + 1.dp.toPx(), g.rowH * (row + 1) - 1.dp.toPx(), c.accent, 3.5.dp, 0.dp) }
+                        }
+                        is Pick.Hour -> {
+                            for (row in 0 until 7) with(Reader) { lit(Offset(g.x(sel.hour), g.y(row)), cellR(r.grid[row * 24 + sel.hour]), c.accent) }
+                            val cut = ceil(r.hourly[sel.hour] * rows.toFloat() / peakHour).toInt().coerceIn(if (r.hourly[sel.hour] > 0) 1 else 0, rows)
+                            for (k in 0 until cut) with(Reader) { lit(Offset(g.x(sel.hour), g.stackTop + g.stackH - cell * (k + 0.5f)), min(g.colW, cell) * 0.4f, c.accent) }
+                            with(Reader) { pawls(g.x(sel.hour), 0f, g.stackTop + g.stackH, c.accent, 4.dp, 0.dp) }
+                        }
+                        is Pick.Weekday -> {
+                            for (col in 0 until 24) with(Reader) { lit(Offset(g.x(col), g.y(sel.row)), cellR(r.grid[sel.row * 24 + col]), c.accent) }
+                            val cut = ceil(r.weekday[sel.row] * 4f / peakDay).toInt().coerceIn(if (r.weekday[sel.row] > 0) 1 else 0, 4)
+                            for (k in 0 until cut) with(Reader) { lit(Offset(g.gridR + 10.dp.toPx() + k * 8.dp.toPx(), g.y(sel.row)), 3.2.dp.toPx(), c.accent) }
+                            with(Reader) { pawlsAcross(g.y(sel.row), g.gridL - 4.dp.toPx(), g.gridR + 10.dp.toPx() + 3 * 8.dp.toPx() + 8.dp.toPx(), c.accent, 4.dp) }
+                        }
+                        null -> {
+                            // the reader is still crossing the card towards the busiest hour
+                            val row = peakCell / 24; val col = peakCell % 24
+                            val t = g0
+                            val x = g.x(0) + (g.x(col) - g.x(0)) * t
+                            with(Reader) { pawls(x, g.rowH * row + 1.dp.toPx(), g.rowH * (row + 1) - 1.dp.toPx(), c.accent, 3.5.dp, 0.dp) }
+                        }
+                    }
+                })
         }
     }
 }
@@ -322,12 +351,12 @@ private fun WeekCompareRows(a: Activity, onOpenDay: (java.time.LocalDate) -> Uni
     }
 }
 
+/** Nothing to show yet: the paper says so itself, with a single line. */
 @Composable
-internal fun Placeholder(kicker: String, headline: String, body: String) {
-    val c = LocalColors.current
-    Column(Modifier.fillMaxSize()) {
-        TextBlock(Modifier.clip(SheetTop), top = 28.dp, bottom = 40.dp) {
-            Caps(kicker); Spacer(Modifier.height(10.dp)); Txt(headline, Type.headline(28.sp)); Spacer(Modifier.height(8.dp)); Txt(body, Type.body(), color = c.soft)
-        }
+internal fun Placeholder(feed: Feed, headline: String) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        TextBlock(Modifier.clip(SheetTop), top = 30.dp, bottom = 18.dp) { Txt(headline, Type.headline(30.sp)) }
+        TapeFeed(feed, height = 112.dp)
+        TextBlock(Modifier.clip(SheetBottom), top = 24.dp) {}
     }
 }

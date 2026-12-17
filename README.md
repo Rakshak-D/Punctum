@@ -3,21 +3,25 @@
 [![Build](https://github.com/Rakshak-D/Punctum/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/Rakshak-D/Punctum/actions/workflows/build.yml)
 [![License: MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
 
-A home-screen widget and companion app that draw a GitHub account's public commits as **punched paper tape**.
+A home-screen widget and companion app that draw a GitHub account's public commits as **punched paper**: a tape with a column for every day, or a disc with a ring for every day.
 
-Each day is a column of eight tracks, three hours each. A hole marks an interval with activity. More commits make a larger hole, up to four. The wallpaper shows through the paper. It needs no sign-in and no token, and it sends nothing anywhere except GitHub's public API.
+On the tape each day is a column of eight rows, three hours each. A hole marks an interval with activity; more commits make a larger hole, up to four. On the disc every commit is a hole at its own minute. The paper has real holes, so the wallpaper (or, in the app, a dusk of your palette's colours) shows through. It needs no sign-in and no token, and it sends nothing anywhere except GitHub's public API.
 
 <p>
-  <img src="docs/screenshots/launcher.png" width="30%" alt="The widget on a Pixel Launcher home screen">
-  <img src="docs/screenshots/widget-tall-dark.png" width="30%" alt="Tall widget, dark">
-  <img src="docs/screenshots/widget-wide-light.png" width="30%" alt="Wide widget, light">
+  <img src="docs/screenshots/launcher.png" width="30%" alt="The tape and the Disc widgets on a Pixel Launcher home screen">
+  <img src="docs/screenshots/disc-tall-dark.png" width="30%" alt="Disc widget, tall, dark">
+  <img src="docs/screenshots/widget-wide-light.png" width="30%" alt="Tape widget, wide, light">
 </p>
 
-| Tape | Rhythm | Repos | Trail |
-|---|---|---|---|
-| <img src="docs/screenshots/app-tape.png" width="190"> | <img src="docs/screenshots/app-rhythm.png" width="190"> | <img src="docs/screenshots/app-repos.png" width="190"> | <img src="docs/screenshots/app-trail.png" width="190"> |
+| Tape | Reader | Rhythm | Repos | Trail |
+|---|---|---|---|---|
+| <img src="docs/screenshots/app-tape.png" width="160"> | <img src="docs/screenshots/app-reader.png" width="160"> | <img src="docs/screenshots/app-rhythm.png" width="160"> | <img src="docs/screenshots/app-repos.png" width="160"> | <img src="docs/screenshots/app-trail.png" width="160"> |
 
-The pictures use a made-up account. The launcher is running Android 8.0 and the app is running Android 14. The other widget images come from instrumented render tests.
+| Light | Palettes | Settings | About |
+|---|---|---|---|
+| <img src="docs/screenshots/app-tape-light.png" width="190"> | <img src="docs/screenshots/app-tape-tide.png" width="95"> <img src="docs/screenshots/app-tape-orchid.png" width="95"> | <img src="docs/screenshots/app-settings.png" width="190"> | <img src="docs/screenshots/app-about.png" width="190"> |
+
+The pictures use a made-up account on an Android 14 emulator. The widget close-ups come from instrumented render tests, drawn through the same RemoteViews path the launcher uses.
 
 ## Install
 
@@ -35,14 +39,14 @@ Then long-press the home screen, choose **Widgets**, and drag out **Punctum**. O
 
 ## What you get
 
-**Widget**: four layouts picked from the size the launcher gives it (strip, small, wide, tall). Tap a column to inspect that day, tap it again to return to today, or tap the number to open the same date in the app. Each widget keeps its own selection for about 20 minutes. With enough height the tall layout adds a scrollable list. When reading a past day, the ledger shows today’s count alongside that day’s repository and occupied track counts. The sync control shows the last sync, and says so when a sync failed or the widget has no account. Light, dark or the system's choice, applied to the widget as well as the app. A quiet day on a tall widget continues with the latest earlier commits, labelled separately. The paper has real transparent holes, so any wallpaper works.
+**Widget**: two designs, each its own entry in the launcher's picker. **Punctum** is the tape; **Punctum Disc** is the reel, with a ring for every day, a hole for every commit at its minute, and ‹ › to step through days. Both have four layouts picked from the size the launcher gives them (strip, small, wide, tall). Tap a column to inspect that day, tap it again to return to today, or tap the number to open the same date in the app. Each widget keeps its own selection for about 20 minutes. With enough height the tall layout adds a scrollable list. When reading a past day, the ledger shows today’s count alongside that day’s repository and occupied track counts. The sync control shows the last sync, and says so when a sync failed or the widget has no account. Light, dark or the system's choice, applied to the widget as well as the app. A quiet day on a tall widget continues with the latest earlier commits, labelled separately. The paper has real transparent holes, so any wallpaper works.
 
 **App**
-- **Tape**: scrub a date, switch between 30, 60 and 90 columns, or move through up to 180 days with Older and Newer. Hour marks on the left use IST. Tap the big number to read a day in eight three-hour intervals, and tap an interval to see just its commits.
+- **Tape**: scrub a date, switch between 30, 60 and 90 columns, or move through up to 180 days with Older and Newer. Hour marks on the left use IST; weekends are darker and Mondays are notched. Tap the big number to read a day in eight three-hour intervals, or tap a hole to see just its commits.
 - **Rhythm**: when you commit, as a 7 × 24 punch card plus time-of-day and weekday histograms. Choose a column in the weekly comparison to open either date.
 - **Repos**: repositories ranked over 7, 30 or 90 days, each with a fingerprint of when you work on it. Hide a repository across the app and widget, then restore it individually above the rankings.
 - **Trail**: progress through a public [Deep-ML](https://www.deep-ml.com) repository's `progress.json`. It appears only when you set such a repository in Settings and the file exists.
-- **Settings**: account, a live preview of the artwork (tap the size to cycle through all four layouts), three appearance choices and seven palettes, sync interval (including *manual*), pin the widget.
+- **Settings**: account, a visual picker for the two widget designs with a live preview (tap the size to cycle through the layouts), three appearance choices and seven palettes, sync interval (including *manual*), pin the widget. **About** explains how to read the tape, where the numbers come from and what stays on the phone.
 
 ## What the numbers mean
 

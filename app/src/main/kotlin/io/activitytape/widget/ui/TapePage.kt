@@ -20,6 +20,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
@@ -46,6 +47,7 @@ private val SheetBottom = RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28
 fun TapePage(
     activity: Activity?, sync: SyncState, login: String, selected: LocalDate, arrivals: Int,
     onSelect: (LocalDate) -> Unit, onRetry: () -> Unit, bottomInset: Dp, onLogin: (String) -> Unit = {}, manual: Boolean = false, hidden: Int = 0,
+    pass: Int = 0,
 ) {
     val c = LocalColors.current
     if (login.isEmpty()) { Welcome(onLogin); return }
@@ -59,7 +61,11 @@ fun TapePage(
     val limit = activity.today.minusDays(179)
     val day = activity.day(selected)
     var unfolded by rememberSaveable(login) { mutableStateOf(false) }
-    var track by rememberSaveable(selected, login) { mutableIntStateOf(-1) }
+    // The interval being read belongs to one day; moving to another day puts the whole day back.
+    var pickedTrack by rememberSaveable(login) { mutableIntStateOf(-1) }
+    var pickedFor by rememberSaveable(login) { mutableLongStateOf(Long.MIN_VALUE) }
+    val track = if (pickedFor == selected.toEpochDay()) pickedTrack else -1
+    fun readTrack(date: LocalDate, t: Int) { pickedTrack = t; pickedFor = date.toEpochDay() }
     val visible = remember(day, track) { if (track < 0) day.commits else day.commits.filter { trackOf(it.hour) == track } }
     val uri = LocalUriHandler.current
     val tick = rememberTick()
@@ -74,7 +80,7 @@ fun TapePage(
                 Hero(
                     activity = activity, settled = selected, dayProvider = shown, window = window,
                     unfolded = unfolded,
-                    onOpen = { tick(); unfolded = !unfolded; track = -1 },
+                    onOpen = { tick(); unfolded = !unfolded; readTrack(selected, -1) },
                     onCycleWindow = {
                         window = when (window) { 30 -> 60; 60 -> 90; else -> 30 }
                     },
@@ -83,7 +89,8 @@ fun TapePage(
             }
         }
         item("tape") {
-            TapeScrubber(activity, window, selected, end, onScrub = { live = it }, onSettle = { live = null; onSelect(it) }, arrival = arrivals)
+            TapeScrubber(activity, window, selected, end, onScrub = { live = it }, onSettle = { live = null; onSelect(it) }, arrival = arrivals, pass = pass,
+                track = track, onTrack = { d, t -> readTrack(d, t) })
         }
         item("transport") {
             Row(Modifier.fillMaxWidth().background(c.paper).padding(horizontal = 12.dp),
@@ -96,29 +103,37 @@ fun TapePage(
                 }
                 stop("← OLDER", "Previous $window days", start > limit && start > activity.earliest, start.minusDays(1))
                 if (selected != activity.today) stop("TODAY", "Return to today", true, activity.today)
-                else Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { Caps("IST") }
+                else Spacer(Modifier.weight(1f))
                 stop("NEWER →", "Next $window days", end < activity.today, end.plusDays(length))
             }
         }
         item("ledger") {
             if (unfolded) DayReader(day, track, activity.known(selected)) {
                 tick()
-                track = if (track == it) -1 else it
+                readTrack(selected, if (track == it) -1 else it)
             } else if (selected == activity.today) Ledger(activity)
             else if (!activity.known(selected) && visible.isNotEmpty()) TextBlock(top = 8.dp) {
                 Caps("Incomplete day · indexed rows only", color = c.ink, maxLines = 2)
             }
         }
         item("dayhead") {
-            Column(Modifier.fillMaxWidth().background(c.paper).padding(horizontal = 24.dp).padding(top = 22.dp, bottom = 6.dp)) {
-                val repos = remember(visible) { visible.distinctBy { it.repo }.size }
-                Caps(if (visible.isEmpty()) "DAY LOG" else "${visible.size}${if (activity.known(selected)) "" else "+"} ${if (visible.size == 1) "COMMIT" else "COMMITS"} · $repos ${if (repos == 1) "REPOSITORY" else "REPOSITORIES"}")
+            Row(Modifier.fillMaxWidth().background(c.paper).padding(horizontal = 24.dp).padding(top = 14.dp, bottom = 2.dp).heightIn(min = if (track >= 0) 48.dp else 0.dp), verticalAlignment = Alignment.CenterVertically) {
+                val repos = remember(visible) { visible.map { it.shortRepo }.distinct() }
+                val more = if (activity.known(selected)) "" else "+"
+                Caps(when {
+                    track >= 0 -> "${"%02d–%02d".format(Locale.ENGLISH, track * 3, track * 3 + 3)} · ${visible.size}$more ${if (visible.size == 1) "COMMIT" else "COMMITS"}"
+                    visible.isEmpty() -> ""
+                    else -> repos.joinToString(" · ")
+                }, Modifier.weight(1f), color = if (track >= 0) c.accent else c.soft, maxLines = 2)
+                if (track >= 0) Box(Modifier.heightIn(min = 48.dp).pressable(label = "Show the whole day") { tick(); readTrack(selected, -1) }.padding(start = 16.dp), contentAlignment = Alignment.CenterEnd) {
+                    Caps("ALL DAY ✕", color = c.accent)
+                }
             }
         }
         if (visible.isEmpty() && (!activity.known(selected) || track >= 0)) {
             item("unread") {
                 TextBlock(top = 8.dp, bottom = 12.dp) {
-                    Txt(if (!activity.known(selected)) "This day hasn’t been fully indexed." else "No commits in this interval.", Type.body())
+                    Txt(if (!activity.known(selected)) "Not fully read yet." else "Nothing in this interval.", Type.body())
                 }
             }
         } else if (visible.isEmpty()) {
@@ -146,8 +161,8 @@ fun TapePage(
             }
         }
         item("foot") {
-            Column(Modifier.fillMaxWidth().clip(SheetBottom).background(c.paper).padding(24.dp)) {
-                Footnote(activity)
+            Column(Modifier.fillMaxWidth().clip(SheetBottom).background(c.paper).padding(horizontal = 24.dp).padding(top = 8.dp, bottom = 22.dp)) {
+                Progress(activity)
             }
         }
     }
@@ -157,17 +172,22 @@ fun TapePage(
 private fun Banner(sync: SyncState, a: Activity, hidden: Int) {
     val c = LocalColors.current
     val text = when {
-        sync is SyncState.Running -> "SYNCING WITH GITHUB…"
-        sync is SyncState.Failed -> (if (sync.kind == SyncException.Kind.OFFLINE) "OFFLINE" else "SYNC FAILED") + " · SHOWING ${whenLabel(Ist.day(a.snapshot.fetchedMs), a.today)} ${HM.format(Instant.ofEpochMilli(a.snapshot.fetchedMs))}"
-        a.snapshot.partial -> "INCOMPLETE HISTORY · INDEXED COMMITS ONLY"
-        !a.known(a.today) -> "TODAY HASN’T SYNCED YET"
-        hidden > 0 -> "$hidden HIDDEN · MANAGE IN REPOS"
+        sync is SyncState.Running -> "READING GITHUB"
+        sync is SyncState.Failed -> (if (sync.kind == SyncException.Kind.OFFLINE) "OFFLINE" else "SYNC FAILED") + " · ${whenLabel(Ist.day(a.snapshot.fetchedMs), a.today).let { if (it.isEmpty()) "" else "$it " }}${HM.format(Instant.ofEpochMilli(a.snapshot.fetchedMs))}"
+        a.snapshot.partial -> "PARTIAL HISTORY"
+        !a.known(a.today) -> "TODAY NOT READ YET"
+        hidden > 0 -> "$hidden HIDDEN"
         else -> null
     } ?: return
     Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(7.dp).clip(androidx.compose.foundation.shape.CircleShape).background(if (sync is SyncState.Failed) c.accent else c.soft))
+        val warn = sync is SyncState.Failed
+        androidx.compose.foundation.Canvas(Modifier.size(10.dp)) {
+            if (sync is SyncState.Running) drawCircle(c.accent, size.width / 2, style = androidx.compose.ui.graphics.drawscope.Stroke(1.6.dp.toPx(), pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 2.dp.toPx()))))
+            else if (warn || a.snapshot.partial || !a.known(a.today)) drawCircle(c.accent, size.width / 2)
+            else drawCircle(c.soft, size.width / 2, style = androidx.compose.ui.graphics.drawscope.Stroke(1.4.dp.toPx()))
+        }
         Spacer(Modifier.width(8.dp))
-        Caps(text, color = if (sync is SyncState.Failed) c.accent else c.soft, size = 9.5.sp, maxLines = 2)
+        Caps(text, color = if (warn) c.accent else c.soft, size = 9.5.sp, maxLines = 2)
     }
 }
 
@@ -213,9 +233,9 @@ private fun Hero(activity: Activity, settled: LocalDate, dayProvider: () -> Loca
             class Print(val num: TextLayoutResult, val caption: TextLayoutResult, val range: TextLayoutResult)
             val marks = mutableMapOf<LocalDate, Print>()
             val gap = 14.dp.toPx()
-            val hint = measurer.measure(if (unfolded) "− CLOSE" else "+ HOURS", capStyle.copy(color = c.accent))
+            val chevron = 18.dp.toPx()
             val available = size.width - gap
-            val limit = minOf(size.width * 0.57f, available - hint.size.width).coerceAtLeast(1f)
+            val limit = minOf(size.width * 0.57f, available - chevron).coerceAtLeast(1f)
             fun prepare(d: LocalDate): Print {
                 val value = activity.countLabel(d)
                 val commits = activity.day(d).commits
@@ -243,8 +263,11 @@ private fun Hero(activity: Activity, settled: LocalDate, dayProvider: () -> Loca
                 val slide = dir * (1f - k) * 20.dp.toPx()
                 drawText(mark.num, topLeft = Offset(0f, size.height - mark.num.size.height + slide), alpha = 0.25f + 0.75f * k)
                 val x = mark.num.size.width + gap
-                val y = size.height - hint.size.height - 24.dp.toPx()
-                drawText(hint, topLeft = Offset(x, y + 4.dp.toPx()))
+                val y = size.height - 30.dp.toPx()
+                // The reader opens downwards: the chevron says so and turns over when it is open.
+                val cy = y + 14.dp.toPx(); val s = 5.dp.toPx(); val dirn = if (unfolded) -1f else 1f
+                drawPath(androidx.compose.ui.graphics.Path().apply { moveTo(x, cy - s * 0.5f * dirn); lineTo(x + s, cy + s * 0.5f * dirn); lineTo(x + 2 * s, cy - s * 0.5f * dirn) }, c.accent,
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(1.8.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
                 drawText(mark.range, topLeft = Offset(x, y - mark.range.size.height))
                 drawText(mark.caption, topLeft = Offset(x, y - mark.range.size.height - 4.dp.toPx() - mark.caption.size.height))
             }
@@ -278,38 +301,48 @@ private fun Hero(activity: Activity, settled: LocalDate, dayProvider: () -> Loca
                 .semantics {
                     val d = settled
                     contentDescription = "${d.format(DATELINE)}: ${spokenCount(activity.countLabel(d))}. " +
-                        if (unfolded) "Close day reader" else "Open day reader"
+                        if (unfolded) "Hide the eight intervals" else "Show the eight intervals of this day"
                 }
                 .then(numberArt),
         )
     }
 }
 
+/** The selected day laid on its side: eight holes, one per three hours. Touch one to read just those commits. */
 @Composable
 private fun DayReader(day: Day, track: Int, complete: Boolean, onPick: (Int) -> Unit) {
     val c = LocalColors.current
+    val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+    val reduce = LocalReduceMotion.current
     fun interval(i: Int) = "%02d–%02d".format(Locale.ENGLISH, i * 3, i * 3 + 3)
-    TextBlock(top = 8.dp) {
-        Caps(if (track < 0) "ALL HOURS · IST" else "${interval(track)} IST · TAP AGAIN FOR ALL", color = c.accent)
-    }
-    FlowRow(Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceEvenly, maxItemsInEachRow = if (LocalDensity.current.fontScale > 1.3f) 2 else 4) {
-        day.perTrack.forEachIndexed { i, count ->
-            val value = if (complete) "$count" else if (count == 0) "—" else "$count+"
-            Box(Modifier.weight(1f).heightIn(min = 48.dp)
-                .semantics { selected = i == track }
-                .pressable(label = "${interval(i)} IST, ${spokenCount(value)}") { onPick(i) },
-                contentAlignment = Alignment.Center) {
-                PaperLayer(Modifier.matchParentSize(), build = {
-                    val center = Offset(size.width * 0.19f, size.height / 2)
-                    if (count > 0) punch(center, holeRadius(16.dp.toPx(), count))
-                    else drawCircle(c.faint, 2.dp.toPx(), center)
-                    if (track == i) with(Reader) {   // read: the hole fills, the pawls close on it
-                        lit(center, if (count > 0) holeRadius(16.dp.toPx(), count) else 3.dp.toPx(), c.accent)
-                        pawls(center.x, 6.dp.toPx(), size.height - 6.dp.toPx(), c.accent, 3.5.dp, 0.dp)
-                    }
-                })
-                Caps(interval(i), Modifier.padding(start = 22.dp), color = if (track == i) c.accent else c.ink)
+    // Each hole is cut a beat after the one before it, left to right, as a punch would.
+    val cut = remember(day) { androidx.compose.animation.core.Animatable(if (reduce) 1f else 0f) }
+    LaunchedEffect(day) { if (!reduce) { cut.snapTo(0f); cut.animateTo(1f, tween(520)) } }
+    Box(Modifier.fillMaxWidth().height(86.dp)) {
+        androidx.compose.foundation.Canvas(Modifier.matchParentSize().graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }) {
+            val w = size.width / TRACKS
+            val st = Type.caps().copy(color = c.soft, fontSize = 9.sp)
+            drawRect(c.paper)
+            for (i in 0 until TRACKS) {
+                val n = day.perTrack[i]
+                val ctr = Offset(w * (i + 0.5f), 30.dp.toPx())
+                if (n == 0) drawCircle(c.ink.copy(alpha = 0.16f), 1.6.dp.toPx(), ctr)
+                else {
+                    val k = ((cut.value * (TRACKS + 2) - i) / 2f).coerceIn(0f, 1f)
+                    val r = holeRadius(22.dp.toPx(), n) * (if (k < 1f) 1.25f * k else 1f)
+                    drawCircle(androidx.compose.ui.graphics.Color.Black, r, ctr, blendMode = androidx.compose.ui.graphics.BlendMode.Clear)
+                    if (track == i) drawCircle(c.accent, r, ctr)
+                }
+                val l = measurer.measure("%02d".format(Locale.ENGLISH, i * 3), if (track == i) st.copy(color = c.accent) else st)
+                drawText(l, topLeft = Offset(ctr.x - l.size.width / 2f, 58.dp.toPx()))
+            }
+            if (track >= 0) with(Reader) { pawls(w * (track + 0.5f), 4.dp.toPx(), 56.dp.toPx(), c.accent, 4.dp, 0.dp) }
+        }
+        Row(Modifier.matchParentSize()) {
+            for (i in 0 until TRACKS) {
+                val value = if (complete) "${day.perTrack[i]}" else if (day.perTrack[i] == 0) "—" else "${day.perTrack[i]}+"
+                Box(Modifier.weight(1f).fillMaxHeight().semantics { selected = i == track }
+                    .pressable(label = "${interval(i)} IST, ${spokenCount(value)}") { onPick(i) })
             }
         }
     }
@@ -362,75 +395,76 @@ private fun CommitRow(cm: Commit, onClick: () -> Unit) {
     }
 }
 
+/** How much of the history has been read, as the tape would show it: a row of holes, the unread part still blank. */
 @Composable
-private fun Footnote(a: Activity) {
+private fun Progress(a: Activity) {
     val c = LocalColors.current
     val target = io.activitytape.widget.data.SyncEngine.TARGET_DAYS
-    Caps("SOURCE", size = 8.5.sp)
-    Spacer(Modifier.height(6.dp))
-    Txt("Public default-branch commits as GitHub search indexes them, grouped by day in IST. Not your profile’s contribution graph.", Type.data(11.sp), color = c.soft)
-    if (a.verifiedDays < target) {
-        Spacer(Modifier.height(10.dp))
-        Txt("${a.verifiedDays} of $target days verified. A dash marks an unknown count, + a partial count.", Type.data(11.sp), color = c.accent)
+    if (a.verifiedDays >= target) return
+    val share = a.verifiedDays.toFloat() / target
+    Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) { contentDescription = "${a.verifiedDays} of $target days read. Older days appear as they are read." },
+        verticalAlignment = Alignment.CenterVertically) {
+        androidx.compose.foundation.Canvas(Modifier.weight(1f).height(14.dp)) {
+            val n = 30; val gap = size.width / n
+            for (i in 0 until n) {
+                val on = (i + 0.5f) / n <= share
+                if (on) drawCircle(c.ink, gap * 0.26f, Offset(gap * (i + 0.5f), size.height / 2)) else drawCircle(c.ink.copy(alpha = 0.2f), gap * 0.1f, Offset(gap * (i + 0.5f), size.height / 2))
+            }
+        }
+        Spacer(Modifier.width(12.dp))
+        Caps("${a.verifiedDays}/$target", color = c.soft, size = 9.5.sp)
     }
 }
 
-/** First run: nothing is read until a GitHub account has been named. */
+/** First run: nothing is read until a GitHub account has been named. The paper shows what will happen to it. */
 @Composable
 private fun Welcome(onLogin: (String) -> Unit) {
     val c = LocalColors.current
     var name by remember { mutableStateOf("") }
     val valid = io.activitytape.widget.data.Settings.validLogin(name)
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).clip(SheetTop).background(c.paper).imePadding().padding(28.dp).padding(top = 8.dp, bottom = 36.dp)) {
-        Caps("PUBLIC ACTIVITY  /  IST", color = c.soft)
-        Spacer(Modifier.height(10.dp))
-        Txt("Whose commits?", Type.headline(34.sp))
-        Spacer(Modifier.height(8.dp))
-        Txt("Enter a GitHub username to load public commits. Each column is a day. Each hole marks a three-hour interval.", Type.body(), color = c.soft)
-        Spacer(Modifier.height(22.dp))
-        Field(name, { name = it.trim() }, "GitHub username", valid || name.isEmpty())
-        Spacer(Modifier.height(18.dp))
-        PunchButton("START", enabled = valid, filled = valid) { onLogin(name) }
-    }
-}
-
-/** Loading and failure without any cached data. */
-@Composable
-private fun EmptySheet(sync: SyncState, login: String, manual: Boolean, onRetry: () -> Unit) {
-    val c = LocalColors.current
-    Column(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).clip(SheetTop).background(c.paper).imePadding().padding(28.dp).padding(top = 8.dp, bottom = 40.dp)) {
-            when (sync) {
-                is SyncState.Failed -> {
-                    Caps(if (sync.kind == SyncException.Kind.OFFLINE) "OFFLINE" else "COULD NOT SYNC", color = c.accent)
-                    Spacer(Modifier.height(10.dp))
-                    Txt(if (sync.kind == SyncException.Kind.OFFLINE) "No connection to GitHub." else if (sync.kind == SyncException.Kind.RATE_LIMITED) "GitHub asked us to slow down." else sync.message, Type.headline(30.sp))
-                    Spacer(Modifier.height(10.dp))
-                    Txt(if (sync.kind == SyncException.Kind.NOT_FOUND) "There is no public account called “$login”. Check the spelling in settings." else "Nothing has been cached yet. Punctum reads public GitHub activity only; no sign-in is needed.", Type.body(), color = c.soft)
-                    Spacer(Modifier.height(22.dp))
-                    PunchButton("TRY AGAIN", onClick = onRetry)
-                }
-                SyncState.Idle -> if (manual) {
-                    Caps("SYNC IS MANUAL", color = c.soft)
-                    Spacer(Modifier.height(10.dp))
-                    Txt("Nothing loaded yet.", Type.headline(32.sp))
-                    Spacer(Modifier.height(22.dp))
-                    PunchButton("LOAD ${login.uppercase()}", onClick = onRetry)
-                } else FirstSync(login)
-                else -> FirstSync(login)
-            }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).imePadding()) {
+        Column(Modifier.fillMaxWidth().clip(SheetTop).background(c.paper).padding(horizontal = 28.dp).padding(top = 34.dp, bottom = 18.dp)) {
+            Txt("Whose commits?", Type.headline(36.sp))
+        }
+        TapeFeed(Feed.FEEDING, height = 124.dp)
+        Column(Modifier.fillMaxWidth().clip(SheetBottom).background(c.paper).padding(horizontal = 28.dp).padding(top = 12.dp, bottom = 32.dp)) {
+            Field(name, { name = it.trim() }, "GitHub username", valid || name.isEmpty())
+            Spacer(Modifier.height(20.dp))
+            PunchButton("START", enabled = valid, filled = valid) { onLogin(name) }
         }
     }
 }
 
+/** Loading and failure without any cached data. Each state is told by the paper itself first. */
 @Composable
-private fun FirstSync(login: String) {
+private fun EmptySheet(sync: SyncState, login: String, manual: Boolean, onRetry: () -> Unit) {
     val c = LocalColors.current
-    Caps("FIRST SYNC", color = c.soft)
-    Spacer(Modifier.height(10.dp))
-    Txt("Feeding the tape…", Type.headline(32.sp))
-    Spacer(Modifier.height(8.dp))
-    Txt("Reading ${login}’s public commits from the last 30 days. Older history follows in the background.", Type.body(), color = c.soft)
-    Spacer(Modifier.height(26.dp))
-    PunchingDots(Modifier.fillMaxWidth(0.6f))
+    val failed = sync as? SyncState.Failed
+    val feed = when {
+        failed == null -> if (manual && sync == SyncState.Idle) Feed.BLANK else Feed.FEEDING
+        failed.kind == SyncException.Kind.OFFLINE -> Feed.CUT
+        failed.kind == SyncException.Kind.RATE_LIMITED -> Feed.PAUSED
+        else -> Feed.BLANK
+    }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        Column(Modifier.fillMaxWidth().clip(SheetTop).background(c.paper).padding(horizontal = 28.dp).padding(top = 34.dp, bottom = 18.dp)) {
+            Txt(when {
+                failed == null && manual && sync == SyncState.Idle -> "@$login"
+                failed == null -> "Reading @$login"
+                failed.kind == SyncException.Kind.OFFLINE -> "No connection"
+                failed.kind == SyncException.Kind.RATE_LIMITED -> "One moment"
+                failed.kind == SyncException.Kind.NOT_FOUND -> "No one called “$login”"
+                else -> failed.message
+            }, Type.headline(32.sp))
+        }
+        TapeFeed(feed, height = 124.dp)
+        Column(Modifier.fillMaxWidth().clip(SheetBottom).background(c.paper).padding(horizontal = 28.dp).padding(top = 14.dp, bottom = 32.dp)) {
+            when {
+                failed != null && failed.kind == SyncException.Kind.NOT_FOUND -> Caps("CHECK THE SPELLING IN SETTINGS", color = c.soft, maxLines = 2)
+                failed != null -> PunchButton("TRY AGAIN", onClick = onRetry)
+                manual && sync == SyncState.Idle -> PunchButton("LOAD", onClick = onRetry)
+                else -> Caps("FIRST READ · 30 DAYS", color = c.soft)
+            }
+        }
+    }
 }

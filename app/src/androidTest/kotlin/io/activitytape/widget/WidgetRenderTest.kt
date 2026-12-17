@@ -63,14 +63,14 @@ class WidgetRenderTest {
     }
 
     /** Inflates [views] at wDp×hDp inside an AppWidgetHostView, draws it over a backdrop and returns the result. */
-    fun shoot(name: String, wDp: Float, hDp: Float, night: Boolean, m: WidgetModel? = null): Pair<Bitmap, View> {
+    fun shoot(name: String, wDp: Float, hDp: Float, night: Boolean, m: WidgetModel? = null, design: io.activitytape.widget.widget.Design = io.activitytape.widget.widget.Design.TAPE): Pair<Bitmap, View> {
         app.settings.theme = if (night) "dark" else "light"   // the app's choice, not the launcher's, decides
         val ctx = configured(night); val d = ctx.resources.displayMetrics.density
         val w = (wDp * d).roundToInt(); val h = (hDp * d).roundToInt(); val margin = (14 * d).roundToInt()
         var result: Bitmap? = null; var host: AppWidgetHostView? = null
         inst.runOnMainSync {
             val model = m ?: PunctumWidget.model(ctx, 1)
-            val views = roundTrip(PunctumWidget.build(ctx, 1, wDp, hDp, model))
+            val views = roundTrip(PunctumWidget.build(ctx, 1, wDp, hDp, model, design = design))
             val hv = AppWidgetHostView(ctx)
             val info = android.appwidget.AppWidgetManager.getInstance(ctx).getInstalledProvidersForPackage(ctx.packageName, null).first()
             hv.setAppWidget(1, info)
@@ -99,6 +99,18 @@ class WidgetRenderTest {
             shoot("widget_short_tall_$tag", 250f, 200f, night)
             shoot("widget_narrow_tall_$tag", 200f, 300f, night)
             shoot("widget_thin_strip_$tag", 180f, 50f, night)
+            val disc = io.activitytape.widget.widget.Design.DISC
+            shoot("disc_strip_$tag", 250f, 60f, night, design = disc)
+            shoot("disc_small_$tag", 150f, 150f, night, design = disc)
+            shoot("disc_wide_$tag", 320f, 140f, night, design = disc)
+            shoot("disc_tall_$tag", 320f, 300f, night, design = disc)
+            shoot("disc_squat_$tag", 110f, 110f, night, design = disc)
+            // Reading an earlier day: today's count stays in sight on both designs.
+            val base = PunctumWidget.model(target, 1)
+            val earlier = WidgetModel(base.activity, today.minusDays(3), false, "", base.fetchedMs, base.nowMs)
+            shoot("widget_selected_wide_$tag", 320f, 140f, night, earlier)
+            shoot("disc_selected_small_$tag", 150f, 150f, night, earlier, disc)
+            shoot("disc_selected_wide_$tag", 320f, 140f, night, earlier, disc)
         }
     }
 

@@ -32,7 +32,10 @@ import io.activitytape.widget.data.Settings
 import io.activitytape.widget.domain.Snapshot
 import io.activitytape.widget.domain.spokenCount
 import io.activitytape.widget.widget.Palettes
+import io.activitytape.widget.widget.Design
+import io.activitytape.widget.widget.DiscWidget
 import io.activitytape.widget.widget.PunctumWidget
+import androidx.compose.runtime.saveable.rememberSaveable
 import java.time.Instant
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -43,6 +46,7 @@ private val HM = DateTimeFormatter.ofPattern("d MMM, HH:mm", Locale.ENGLISH).wit
 class SettingsActions(
     val onLogin: (String) -> Unit, val onTheme: (String) -> Unit, val onPalette: (String) -> Unit, val onHaptics: (Boolean) -> Unit,
     val onSyncHours: (Int) -> Unit, val onSyncNow: () -> Unit, val onLearningRepo: (String) -> Unit, val onShowAll: () -> Unit, val onClearCache: () -> Unit,
+    val onAbout: () -> Unit = {},
 )
 
 @Composable
@@ -51,7 +55,8 @@ fun SettingsScreen(prefs: Prefs, sync: SyncState, snapshot: Snapshot?, activity:
     val ctx = LocalContext.current
     Column(Modifier.fillMaxSize().padding(top = topInset).clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)).background(c.paper)) {
         Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 12.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Txt("Settings", Type.headline(30.sp), Modifier.weight(1f))
+            Box(Modifier.weight(1f).semantics { heading() }) { Txt("Settings", Type.headline(30.sp)) }
+            Box(Modifier.heightIn(min = 48.dp).pressable(label = "About Punctum: how to read the tape, where the numbers come from, privacy", onClick = actions.onAbout).padding(horizontal = 10.dp), contentAlignment = Alignment.Center) { Caps("ABOUT", color = c.accent) }
             Box(Modifier.size(48.dp).pressable(label = "Close settings", onClick = onClose), contentAlignment = Alignment.Center) {
                 Canvas(Modifier.size(18.dp)) { val s = 1.8.dp.toPx(); drawLine(c.ink, Offset(0f, 0f), Offset(size.width, size.height), s, androidx.compose.ui.graphics.StrokeCap.Round); drawLine(c.ink, Offset(size.width, 0f), Offset(0f, size.height), s, androidx.compose.ui.graphics.StrokeCap.Round) }
             }
@@ -66,12 +71,18 @@ fun SettingsScreen(prefs: Prefs, sync: SyncState, snapshot: Snapshot?, activity:
             Row(verticalAlignment = Alignment.CenterVertically) {
                 PunchButton("SWITCH", enabled = !name.equals(prefs.login, true) && valid, filled = !name.equals(prefs.login, true) && valid) { if (valid && name != prefs.login) actions.onLogin(name) }
                 Spacer(Modifier.width(14.dp))
-                Txt(if (!valid && name.isNotEmpty()) "Letters, digits and single hyphens only." else "Public activity only. Switching clears filters and Trail.", Type.data(11.sp), Modifier.weight(1f), color = if (!valid && name.isNotEmpty()) c.accent else c.soft)
+                if (!valid && name.isNotEmpty()) Txt("Letters, digits and single hyphens only.", Type.data(11.sp), Modifier.weight(1f), color = c.accent)
             }
+            // ---------------------------------------------------------------- widget
+            Group("WIDGET")
+            var design by rememberSaveable { mutableStateOf(Design.DISC) }
+            DesignPicker(activity, prefs, sync, design) { design = it }
+            Spacer(Modifier.height(4.dp))
+            WidgetPreview(activity, prefs, sync, design)
+            Spacer(Modifier.height(8.dp))
+            PunchButton(if (design == Design.DISC) "ADD THE DISC" else "ADD THE TAPE") { requestPin(ctx, design) }
             // ---------------------------------------------------------------- appearance
-            Spacer(Modifier.height(12.dp))
-            WidgetPreview(activity, prefs, sync)
-            Spacer(Modifier.height(18.dp))
+            Group("LOOK")
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 for ((id, label) in listOf("system" to "SYSTEM", "light" to "LIGHT", "dark" to "DARK")) AppearanceCard(id, label, prefs.theme == id, prefs, Modifier.weight(1f)) { actions.onTheme(id) }
             }
@@ -81,14 +92,12 @@ fun SettingsScreen(prefs: Prefs, sync: SyncState, snapshot: Snapshot?, activity:
                 Palettes.ALL.forEach { p -> Swatch(p.name, prefs.palette == p.id, SolidColor(p.light.accent.let { Color(it) })) { actions.onPalette(p.id) } }
             }
             if (prefs.palette == Palettes.WALLPAPER && android.os.Build.VERSION.SDK_INT < 31) {
-                Spacer(Modifier.height(6.dp)); Txt("Wallpaper colours need Android 12. Ember is used instead.", Type.data(11.sp), color = c.soft)
+                Spacer(Modifier.height(6.dp)); Txt("Wallpaper colours need Android 12.", Type.data(11.sp), color = c.soft)
             }
             Row(Modifier.fillMaxWidth().padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                 Txt("Haptic ticks", Type.bodyMedium(), Modifier.weight(1f))
                 PunchToggle(prefs.haptics, "Haptic ticks", actions.onHaptics)
             }
-            Spacer(Modifier.height(16.dp))
-            PunchButton("ADD TO HOME SCREEN") { requestPin(ctx) }
             // ---------------------------------------------------------------- sync
             Group("SYNC")
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { for ((h, l) in listOf(0 to "MANUAL", 1 to "1 H", 2 to "2 H", 6 to "6 H")) Choice(l, prefs.syncHours == h) { actions.onSyncHours(h) } }
@@ -104,11 +113,11 @@ fun SettingsScreen(prefs: Prefs, sync: SyncState, snapshot: Snapshot?, activity:
             }
             // ---------------------------------------------------------------- data
             Group("DATA")
-            Caps("LEARNING REPOSITORY (DEEP-ML)", size = 9.sp); Spacer(Modifier.height(6.dp))
+            Caps("TRAIL REPOSITORY", size = 9.sp); Spacer(Modifier.height(6.dp))
             var repo by remember(prefs.login, prefs.learningRepo) { mutableStateOf(prefs.learningRepo) }
             val validRepo = repo.isBlank() || (repo !in setOf(".", "..") && repo.matches(Regex("[A-Za-z0-9_.-]{1,100}")))
             Field(repo, { repo = it.trim() }, "Repository name", validRepo)
-            Txt(if (validRepo) "Leave blank to turn off Trail." else "Enter the repository name without the owner or URL.", Type.data(11.sp), color = if (validRepo) c.soft else c.accent)
+            if (!validRepo) Txt("The repository name only, without the owner or URL.", Type.data(11.sp), color = c.accent)
             Spacer(Modifier.height(10.dp))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 PunchButton("SAVE", enabled = validRepo && repo != prefs.learningRepo, filled = validRepo && repo != prefs.learningRepo) { actions.onLearningRepo(repo) }
@@ -123,13 +132,6 @@ fun SettingsScreen(prefs: Prefs, sync: SyncState, snapshot: Snapshot?, activity:
                     PunchButton("CLEAR") { confirm = false; actions.onClearCache() }
                 }
             } else PunchButton("CLEAR CACHED DATA", filled = false) { confirm = true }
-            // ---------------------------------------------------------------- about
-            Group("ABOUT")
-            Txt("Punctum ${BuildConfig.VERSION_NAME}", Type.title(20.sp))
-            Spacer(Modifier.height(8.dp))
-            Txt("Commits come from GitHub’s public commit search: default branches of public repositories, grouped by day in Indian Standard Time. That is not your profile’s contribution graph, which also counts private work, reviews and issues. Counts can lag GitHub by a few minutes, and search returns at most 1,000 results per query, so history is indexed in small windows.", Type.data(11.5.sp), color = c.soft)
-            Spacer(Modifier.height(10.dp))
-            Txt("Typefaces: Fraunces, JetBrains Mono and Instrument Sans, each under the SIL Open Font License 1.1 (full texts ship in the app’s assets).", Type.data(11.5.sp), color = c.soft)
         }
     }
 }
@@ -165,8 +167,8 @@ fun SettingsScreen(prefs: Prefs, sync: SyncState, snapshot: Snapshot?, activity:
     }
 }
 
-private fun requestPin(ctx: Context) {
+private fun requestPin(ctx: Context, design: Design) {
     val m = AppWidgetManager.getInstance(ctx)
-    if (m.isRequestPinAppWidgetSupported) m.requestPinAppWidget(ComponentName(ctx, PunctumWidget::class.java), null, null)
+    if (m.isRequestPinAppWidgetSupported) m.requestPinAppWidget(ComponentName(ctx, if (design == Design.DISC) DiscWidget::class.java else PunctumWidget::class.java), null, null)
     else android.widget.Toast.makeText(ctx, "Long-press the home screen, choose Widgets, then Punctum.", android.widget.Toast.LENGTH_LONG).show()
 }
