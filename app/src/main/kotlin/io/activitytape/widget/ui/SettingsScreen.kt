@@ -76,7 +76,7 @@ fun SettingsScreen(prefs: Prefs, sync: SyncState, snapshot: Snapshot?, activity:
                 for ((id, label) in listOf("system" to "SYSTEM", "light" to "LIGHT", "dark" to "DARK")) AppearanceCard(id, label, prefs.theme == id, prefs, Modifier.weight(1f)) { actions.onTheme(id) }
             }
             Spacer(Modifier.height(18.dp))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Swatch("Wallpaper", prefs.palette == Palettes.WALLPAPER, Brush.sweepGradient(listOf(Color(0xFFF6B27A), Color(0xFFE0708A), Color(0xFF6D7BD8), Color(0xFF58C1B0), Color(0xFFF6B27A)))) { actions.onPalette(Palettes.WALLPAPER) }
                 Palettes.ALL.forEach { p -> Swatch(p.name, prefs.palette == p.id, SolidColor(p.light.accent.let { Color(it) })) { actions.onPalette(p.id) } }
             }
@@ -136,7 +136,7 @@ fun SettingsScreen(prefs: Prefs, sync: SyncState, snapshot: Snapshot?, activity:
 
 @Composable private fun Group(title: String, first: Boolean = false) {
     val c = LocalColors.current
-    if (first) Spacer(Modifier.height(8.dp)) else { Spacer(Modifier.height(30.dp)); Box(Modifier.fillMaxWidth().height(1.dp).background(c.hairline)); Spacer(Modifier.height(18.dp)) }
+    if (first) Spacer(Modifier.height(20.dp)) else { Spacer(Modifier.height(30.dp)); Box(Modifier.fillMaxWidth().height(1.dp).background(c.hairline)); Spacer(Modifier.height(18.dp)) }
     Caps(title, color = c.ink.copy(alpha = 0.8f)); Spacer(Modifier.height(12.dp))
 }
 

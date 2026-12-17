@@ -64,7 +64,7 @@ fun WidgetPreview(activity: Activity?, prefs: Prefs, modifier: Modifier = Modifi
         val wDp = (maxWidth.value - 20f).coerceIn(250f, 360f)
         val hDp = 150f
         val art by produceState<Art?>(null, activity, selected, wDp, density) {
-            val m = WidgetModel(activity, selected, loading = false, error = "", fetchedMs = 0L, nowMs = System.currentTimeMillis())
+            val m = WidgetModel(activity, selected, loading = false, error = "", fetchedMs = System.currentTimeMillis(), nowMs = System.currentTimeMillis())
             value = withContext(Dispatchers.Default) { TapeArt(ctx, density, 1f).render(Kind.of(wDp, hDp), wDp, hDp, m) }
         }
         val a = art

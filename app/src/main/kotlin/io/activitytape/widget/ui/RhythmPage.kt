@@ -82,8 +82,8 @@ private fun Reading(i: Insight, onOpenDay: (java.time.LocalDate) -> Unit) {
         Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).then(open).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Txt(i.figure, Type.headline(34.sp), Modifier.width(112.dp))
             Column(Modifier.weight(1f)) {
-                Caps(i.label, color = c.ink, size = 9.5.sp)
-                if (i.detail.isNotEmpty()) Caps(i.detail, size = 9.5.sp)
+                Caps(i.label, color = c.ink, size = 9.5.sp, maxLines = 2)
+                if (i.detail.isNotEmpty()) Caps(i.detail, size = 9.5.sp, maxLines = 2)
             }
             if (day != null) Canvas(Modifier.size(14.dp)) {
                 val s = 1.6.dp.toPx(); val path = androidx.compose.ui.graphics.Path().apply { moveTo(size.width * 0.3f, size.height * 0.15f); lineTo(size.width * 0.8f, size.height / 2); lineTo(size.width * 0.3f, size.height * 0.85f) }
@@ -240,13 +240,18 @@ private fun WeekCompareRows(a: Activity) {
     var col by remember(a.today) { mutableIntStateOf(6) }
     val dayFmt = remember { java.time.format.DateTimeFormatter.ofPattern("EEE d MMM", java.util.Locale.ENGLISH) }
     val rowH = 40.dp; val headH = 32.dp; val footH = 10.dp
+    // The row labels set the width of the label column, so large text pushes the dots right instead of running into them.
+    val smallStyle = Type.caps().copy(color = c.soft, fontSize = 8.5.sp)
+    val labelWpx = remember(smallStyle, rows.size) { rows.maxOf { measurer.measure(it.first, smallStyle).size.width } }
+    val density = androidx.compose.ui.platform.LocalDensity.current.density
+    fun labelW(ins: Float) = maxOf(84f * density, labelWpx + 12f * density)
     Column {
         TextBlock(bottom = 6.dp) {
             val d = dates[col]
             Caps(buildString {
                 append(d.format(dayFmt)).append(" · ").append(thisWeek[col])
                 if (hasLast) append("   vs   ").append(d.minusDays(7).format(dayFmt)).append(" · ").append(last[col])
-            }, color = c.accent, size = 9.5.sp)
+            }, color = c.accent, size = 9.5.sp, maxLines = 2)
         }
         Box(Modifier.fillMaxWidth().height(headH + rowH * rows.size + footH)
             .semantics {
@@ -258,7 +263,7 @@ private fun WeekCompareRows(a: Activity) {
                 )
             }
             .pointerInput(a) {
-                val ins = Inset.toPx(); val labelW = 84.dp.toPx(); val valueW = 44.dp.toPx()
+                val ins = Inset.toPx(); val labelW = labelW(ins); val valueW = 44.dp.toPx()
                 fun at(x: Float) = ((x - ins - labelW) / ((size.width - 2 * ins - labelW - valueW) / 7f)).toInt().takeIf { x >= ins + labelW && it in 0..6 } ?: -1
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
@@ -273,11 +278,13 @@ private fun WeekCompareRows(a: Activity) {
                 }
             }) {
             PaperLayer(Modifier.matchParentSize(), build = {
-                val ins = Inset.toPx(); val rh = rowH.toPx(); val hh = headH.toPx(); val labelW = 84.dp.toPx(); val valueW = 44.dp.toPx()
+                val ins = Inset.toPx(); val rh = rowH.toPx(); val hh = headH.toPx(); val labelW = labelW(ins); val valueW = 44.dp.toPx()
                 val colW = (size.width - 2 * ins - labelW - valueW) / 7f
-                val small = Type.caps().copy(color = c.soft, fontSize = 8.5.sp)
+                val small = smallStyle
+                val full = dates.map { measurer.measure(it.dayOfWeek.name.take(3), small) }
+                val initials = full.maxOf { it.size.width } > colW * 0.92f   // big text: M T W T F S S
                 for (i in 0 until 7) {
-                    val l = measurer.measure(dates[i].dayOfWeek.name.take(3), small)
+                    val l = if (initials) measurer.measure(dates[i].dayOfWeek.name.take(1), small) else full[i]
                     drawText(l, topLeft = Offset(ins + labelW + colW * (i + 0.5f) - l.size.width / 2f, hh - l.size.height - 8.dp.toPx()))
                 }
                 rows.forEachIndexed { r, (label, v) ->
@@ -287,7 +294,7 @@ private fun WeekCompareRows(a: Activity) {
                     val t = measurer.measure(v.sum().toString(), Type.value(18.sp).copy(color = c.ink)); drawText(t, topLeft = Offset(size.width - ins - t.size.width, cy - t.size.height / 2f))
                 }
             }, overlay = {
-                val ins = Inset.toPx(); val rh = rowH.toPx(); val hh = headH.toPx(); val labelW = 84.dp.toPx(); val valueW = 44.dp.toPx(); val colW = (size.width - 2 * ins - labelW - valueW) / 7f
+                val ins = Inset.toPx(); val rh = rowH.toPx(); val hh = headH.toPx(); val labelW = labelW(ins); val valueW = 44.dp.toPx(); val colW = (size.width - 2 * ins - labelW - valueW) / 7f
                 val x = ins + labelW + colW * (col + 0.5f)
                 rows.forEachIndexed { r, (_, v) ->
                     with(Reader) { lit(Offset(x, hh + rh * (r + 0.5f)), if (v[col] > 0) min(colW, rh) * (0.10f + 0.34f * sqrt(v[col] / peak.toFloat())) else 1.3.dp.toPx(), c.accent) }
