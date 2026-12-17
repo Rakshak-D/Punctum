@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.2.1
+
+No change to what the app does. The release is rebuilt from a cleaned repository history, and the instrumented test that starts the app no longer fails when a loaded emulator drops its first launch.
+
 ## 2.2.0
 
 **Fixed**

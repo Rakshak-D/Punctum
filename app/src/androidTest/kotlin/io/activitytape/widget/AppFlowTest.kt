@@ -28,7 +28,6 @@ class AppFlowTest {
     /** Upper bound for UI waits. They return the moment the condition holds; a software-rendered CI emulator needs seconds per frame. */
     private val PATIENCE = 20_000L
     private val today = Ist.today()
-    private lateinit var activity: android.app.Activity
     private val sandbox by lazy { Sandbox(ctx.app()) }
 
     /** On any failure keep what was on screen, so a CI-only failure can be read instead of guessed at. */
@@ -44,8 +43,14 @@ class AppFlowTest {
         device.wakeUp(); device.executeShellCommand("svc power stayon true")
         sandbox.enter(today); ctx.app().settings.palette = "ember"
         device.pressHome()
-        activity = InstrumentationRegistry.getInstrumentation().startActivitySync(Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
-        assertTrue("app did not come up", device.wait(Until.hasObject(By.pkg(pkg).descStartsWith("Commit tape")), 60_000))
+        // Not startActivitySync: it fails the test when the main thread has not gone idle within 45 s, and on a loaded
+        // software-rendered emulator the system itself (Play services updating, say) can stall a launch that the app is not
+        // part of. What matters is that the tape appears, so wait for that, and launch once more if the first launch was dropped.
+        val launch = Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+        fun tapeShown(ms: Long) = device.wait(Until.hasObject(By.pkg(pkg).descStartsWith("Commit tape")), ms)
+        ctx.startActivity(launch)
+        if (!tapeShown(45_000)) { device.pressHome(); ctx.startActivity(launch) }
+        assertTrue("app did not come up", tapeShown(60_000))
     }
 
     @After fun restore() { sandbox.exit(); device.executeShellCommand("svc power stayon false") }
@@ -177,9 +182,9 @@ class AppFlowTest {
         var win: android.view.Window? = null
         InstrumentationRegistry.getInstrumentation().runOnMainSync {
             win = androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry.getInstance()
-                .getActivitiesInStage(androidx.test.runner.lifecycle.Stage.RESUMED).firstOrNull()?.window ?: activity.window
+                .getActivitiesInStage(androidx.test.runner.lifecycle.Stage.RESUMED).firstOrNull()?.window
         }
-        val w0 = win!!
+        val w0 = checkNotNull(win) { "no resumed activity to measure" }
         val handler = android.os.Handler(android.os.Looper.getMainLooper())
         InstrumentationRegistry.getInstrumentation().runOnMainSync { w0.addOnFrameMetricsAvailableListener(listener, handler) }
         try {
