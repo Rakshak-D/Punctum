@@ -171,7 +171,7 @@ fun TapeScrubber(
                     if (next in activity.today.minusDays(179)..activity.today) settle(next)
                 }
                 true
-            }.focusable()
+            }.focusMark().focusable()
             .pointerInput(cols, end) {
                 val side = 36.dp.toPx()
                 fun dayAt(x: Float): Int = (((x - side) / (size.width - side - 20.dp.toPx())) * cols).toInt().coerceIn(0, cols - 1)

@@ -1,6 +1,8 @@
 package io.activitytape.widget.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.focusable
+import androidx.compose.ui.input.key.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -93,7 +95,15 @@ fun WidgetPreview(activity: Activity?, prefs: Prefs, sync: SyncState) {
                                 if (selected < today) { picked = selected.plusDays(1); true } else false
                             },
                         )
-                    }.pointerInput(a) {
+                    }.onKeyEvent { event ->
+                        val next = when (event.key) {
+                            Key.DirectionLeft -> selected.minusDays(1)
+                            Key.DirectionRight -> selected.plusDays(1)
+                            else -> return@onKeyEvent false
+                        }
+                        if (event.type == KeyEventType.KeyDown && next in a.geo.days.first()..today) picked = next
+                        true
+                    }.focusMark().focusable().pointerInput(a) {
                         detectTapGestures { p ->
                             val t = a.geo.tape
                             if (t.contains(p.x, p.y)) {

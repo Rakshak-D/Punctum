@@ -12,6 +12,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.CacheDrawScope
 import androidx.compose.ui.draw.drawWithCache
@@ -36,7 +37,17 @@ import kotlin.math.*
 /** The reverse of the sheet is visible through every punched track. */
 fun Modifier.readingDesk(c: PunctumColors): Modifier = background(c.desk)
 
-/** Press feedback that never changes layout: a tiny scale and a dim. */
+/** Two hairlines stay visible on the reverse masthead, the paper and filled controls. */
+@Composable
+internal fun Modifier.focusMark(): Modifier {
+    var focused by remember { mutableStateOf(false) }
+    val target = onFocusChanged { focused = it.isFocused }
+    if (!focused) return target
+    val c = LocalColors.current
+    return target.border(4.dp, c.paper).border(2.dp, c.ink)
+}
+
+/** Press feedback that never changes layout. */
 @Composable
 fun Modifier.pressable(enabled: Boolean = true, role: Role? = Role.Button, label: String? = null, onClick: () -> Unit): Modifier {
     val src = remember { MutableInteractionSource() }
@@ -44,7 +55,7 @@ fun Modifier.pressable(enabled: Boolean = true, role: Role? = Role.Button, label
     val reduce = LocalReduceMotion.current
     val s by animateFloatAsState(if (pressed && !reduce) 0.97f else 1f, tween(90), label = "press")
     return this
-        .scale(s)
+        .scale(s).focusMark()
         .semantics(mergeDescendants = true) { if (role != null) this.role = role; if (label != null) contentDescription = label }
         .clickable(interactionSource = src, indication = null, enabled = enabled, onClick = onClick)
 }
@@ -96,7 +107,7 @@ fun PunchToggle(checked: Boolean, label: String, onChange: (Boolean) -> Unit) {
     val t by animateFloatAsState(if (checked) 1f else 0f, if (reduce) snap() else spring(dampingRatio = 0.75f, stiffness = 500f), label = "toggle")
     Box(
         Modifier.size(width = 56.dp, height = 48.dp).semantics { toggleableState = androidx.compose.ui.state.ToggleableState(checked); role = Role.Switch; contentDescription = label + if (checked) ", on" else ", off" }
-            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onChange(!checked) },
+            .focusMark().clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onChange(!checked) },
         contentAlignment = Alignment.Center,
     ) {
         Box(Modifier.size(width = 48.dp, height = 28.dp).drawBehind {
