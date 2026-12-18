@@ -183,14 +183,51 @@ class WidgetRenderTest {
         }
     }
 
+    // The detached host has no system widget ID to bind a RemoteViewsService on Android 8–11.
+    // Drive its production factory and parcel the rows just as the service bridge would.
+    private fun collection(host: View): ListView {
+        val list = host.findViewById<ListView>(R.id.list)
+        if (android.os.Build.VERSION.SDK_INT >= 31) return list
+        val factory = CommitListFactory(app, 1)
+        factory.onCreate()
+        factory.onDataSetChanged()
+        val rows = List(factory.count) { roundTrip(checkNotNull(factory.getViewAt(it))) }
+        factory.onDestroy()
+        list.adapter = object : android.widget.BaseAdapter() {
+            override fun getCount() = rows.size
+            override fun getItem(position: Int) = rows[position]
+            override fun getItemId(position: Int) = position.toLong()
+            override fun getView(position: Int, recycled: View?, parent: ViewGroup): View {
+                val row = getItem(position)
+                if (recycled == null) return row.apply(parent.context, parent)
+                row.reapply(parent.context, recycled)
+                return recycled
+            }
+        }
+        host.measure(View.MeasureSpec.makeMeasureSpec(host.width, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(host.height, View.MeasureSpec.EXACTLY))
+        host.layout(0, 0, host.width, host.height)
+        return list
+    }
+
     @Test fun overflowRowDropsRecycledCommitDetails() {
         app.store.write(TestData.snapshot(today, todayCount = 37))
         val (_, host) = shoot("overflow", 320f, 300f, false)
         inst.runOnMainSync {
-            val list = host.findViewById<ListView>(R.id.list)
+            val list = collection(host)
             val adapter = list.adapter
-            assertEquals(31, adapter.count)
-            val row = adapter.getView(30, adapter.getView(0, null, list), list)
+            val first = adapter.getView(0, null, list)
+            val row = if (android.os.Build.VERSION.SDK_INT >= 31) {
+                assertEquals(31, adapter.count)
+                adapter.getView(30, first, list)
+            } else {
+                // A service fetches individual rows on demand, without the inline transaction cap.
+                assertEquals(37, adapter.count)
+                val last = adapter.getView(36, first, list)
+                assertTrue(last.findViewById<android.widget.TextView>(R.id.row_msg).text.isNotEmpty())
+                roundTrip(CommitRows.more(app, 7, today)).reapply(app, last)
+                last
+            }
             assertEquals("", row.findViewById<android.widget.TextView>(R.id.row_time).text.toString())
             assertEquals("7 more · open Punctum", row.findViewById<View>(R.id.row).contentDescription.toString())
         }
@@ -205,7 +242,7 @@ class WidgetRenderTest {
             var visible = 0; var clickable = 0
             for (i in 0 until tape.childCount) { val c = tape.getChildAt(i); if (c.visibility == View.VISIBLE) { visible++; if (c.hasOnClickListeners()) clickable++ } }
             assertEquals("every visible tape column is a control", visible, clickable); assertTrue("30 columns on a wide widget", visible == 30)
-            val list = host.findViewById<ListView>(R.id.list)
+            val list = collection(host)
             assertEquals("history lists the selected day's commits", a.count(today), list.adapter.count)
             assertTrue("at least one whole row", list.childCount > 0)
             assertEquals("whole rows at rest", list.height, list.getChildAt(list.childCount - 1).bottom)
@@ -232,7 +269,7 @@ class WidgetRenderTest {
         sandbox.exit(); sandbox.enter(today, TestData.snapshot(today, todayCount = 0))
         val (_, host) = shoot("widget_tall_quiet", 320f, 300f, false)
         inst.runOnMainSync {
-            val list = host.findViewById<ListView>(R.id.list)
+            val list = collection(host)
             assertTrue("the list is not empty on a quiet day", list.adapter.count > 0)
             val first = list.adapter.getView(0, null, list)
             val label = first.findViewById<android.widget.TextView>(R.id.row_time).text.toString()
