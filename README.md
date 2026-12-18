@@ -25,7 +25,7 @@ The pictures use a made-up account on an Android 14 emulator. The widget close-u
 
 ## Install
 
-Punctum needs Android 8.0 (API 26) or newer. Download `Punctum-1.0.0.apk` and `SHA256SUMS` from the [latest release](https://github.com/Rakshak-D/Punctum/releases/latest), check it, and install it.
+Punctum needs Android 8.0 (API 26) or newer. Download `Punctum-1.0.1.apk` and `SHA256SUMS` from the [latest release](https://github.com/Rakshak-D/Punctum/releases/latest), check it, and install it.
 
 ```sh
 sha256sum -c SHA256SUMS                     # the checksum file is attached to the release
@@ -33,7 +33,7 @@ apksigner verify --print-certs Punctum-*.apk # signer SHA-256 must be the one be
 adb install -r Punctum-*.apk
 ```
 
-Signer certificate SHA-256: `1f0a5985e00dc908df214f7a94e37d5fb3686fcb3a11416f0c29343304f8cad5`. Punctum 1.0.0 is the first stable release. Android uses versionCode 18, above the 2.x development builds (through 17). Install over the existing app to preserve its data.
+Signer certificate SHA-256: `1f0a5985e00dc908df214f7a94e37d5fb3686fcb3a11416f0c29343304f8cad5`. Punctum 1.0.1 uses Android versionCode 19, following the first stable release 1.0.0 (18) and development builds through 17. Install over the existing app to preserve its data.
 
 Then long-press the home screen, choose **Widgets**, and drag out **Punctum**. On first launch the app asks for a GitHub username. The earlier *Activity Tape* prototype used another key. Android cannot upgrade that prototype in place. Uninstalling it erases its local data.
 
@@ -43,7 +43,7 @@ Then long-press the home screen, choose **Widgets**, and drag out **Punctum**. O
 
 **App**
 - **Tape**: scrub a date, switch between 30, 60 and 90 columns, or move through up to 180 days with Older and Newer. Hour marks on the left use IST; round edge marks indicate weekends and notches mark Mondays. Tap the big number to read a day in eight three-hour intervals, or tap a hole to see just its commits.
-- **Rhythm**: when you commit, as a 7 × 24 punch card plus time-of-day and weekday histograms. Choose a column in the weekly comparison to open either date.
+- **Rhythm** shows when you commit on a 7 × 24 punch card. Tap a cell, a weekday count on the right or an hourly stack below. Drag across the punches to inspect them. Choose a column in the weekly comparison to open either date.
 - **Repos**: repositories ranked over 7, 30 or 90 days, each with a fingerprint of when you work on it. Hide a repository across the app and widget, then restore it individually above the rankings.
 - **Trail**: progress through a public [Deep-ML](https://www.deep-ml.com) repository's `progress.json`. Enter its repository name in Settings. Trail appears once a sync finds solved problems. Tap a punch or drag across its row to read it. Scroll vertically from anywhere on the chart.
 - **Settings**: account, a visual picker for the two widget designs with a live preview (tap the size to cycle through the layouts), three appearance choices and seven palettes, sync interval (including *manual*), pin the widget. **About** explains how to read the tape, where the numbers come from and what stays on the phone.

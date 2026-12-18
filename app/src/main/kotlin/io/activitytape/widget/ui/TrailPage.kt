@@ -10,7 +10,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
@@ -183,11 +182,14 @@ private fun TrailLine(line: TrailRow, columns: Int, selected: MutableState<Learn
                 CustomAccessibilityAction("Previous problem") { choose(if (at <= 0) line.items.lastIndex else at - 1) },
             )
         }
-        .pointerInput(line, columns, tick) {
+        .chartInput(line, columns, tick) { dispatcher ->
             val margin = Inset.toPx()
-            readChart { p, _ ->
-                choose(floor((p.x - margin) * columns / (size.width - 2 * margin)).toInt())
-            }
+            var original: LearningItem? = null
+            fun at(x: Float) = floor((x - margin) * columns / (size.width - 2 * margin)).toInt()
+            readChart(dispatcher, accepts = {
+                original = selected.value
+                at(it.x) in line.items.indices && it.y in 0f..size.height.toFloat()
+            }, onFinish = { if (!it) selected.value = original }) { p, _ -> choose(at(p.x)) }
         }) {
         PaperLayer(Modifier.matchParentSize(), build = {
             val slot = (size.width - 2 * Inset.toPx()) / columns

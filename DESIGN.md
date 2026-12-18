@@ -44,3 +44,9 @@ A two-tone keyboard focus outline stays visible on both sides of the sheet. Ever
 ## Handling the paper
 
 Reserve the margins for registration and keep readouts clear of the holes. Trail prints each topic and count on a line above its punches. Its key stays in reach while the paper moves underneath. Vertical movement feeds the sheet, horizontal movement reads a row and a tap chooses on release. Bound the moving light to the extra paper width, and centre it when motion is off.
+
+## Rhythm · maintenance 1.0.1
+
+Give the 24 columns a single hour scale, from 00 through 23. Keep every hourly stack directly under its column. Set the seven weekday totals as right-aligned figures behind a fine registration rule headed TOTAL. The punched grid and the numbers share a baseline per day. Use the existing muted scale ink and the stock's accent for the reading. Reserve a row for the key so the paper never jumps. At narrow widths, trim the margins before compressing the grid and show fewer intermediate hour labels.
+
+A stroke may turn from inspection into scrolling. Release the reader on a turn, keep the paper moving under the finger and let the pager handle blank margins. A manual choice takes precedence over the arrival glide and survives scrolling off the sheet. Retain all three existing typefaces and the stock, atmosphere, radii and spacing above.

@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.1 · Chart interaction
+
+- Keep scrolling when a chart gesture turns vertical. Leave margins free for paging and restore the selection after an interrupted scrub.
+- Read hours 00 through 23 across Rhythm. Select weekday counts on the right and hourly totals below for their share of activity.
+- Continue accessibility navigation from the selected total. Keep readings when scrolling away and back, and reset them when changing accounts.
+- Align weekly comparison targets with their punches and reuse measured day labels while scrubbing Tape.
+
 ## 1.0.0 · First stable release
 
 - Keep the atmospheric field across the full screen during a swipe. Respect reduced motion and light status bars.

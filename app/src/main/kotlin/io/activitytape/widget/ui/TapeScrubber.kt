@@ -12,7 +12,6 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.key.*
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.drawText
@@ -121,6 +120,9 @@ fun TapeScrubber(
             val labelStyle = Type.caps().copy(color = c.soft, fontSize = 9.sp)
             val weekStyle = Type.caps().copy(color = c.ink.copy(alpha = 0.62f), fontSize = 9.sp)
             val weeks = ArrayList<Pair<Float, TextLayoutResult>>()
+            // A month has at most 31 distinct day stamps, even in the 90-day window.
+            val stamps = arrayOfNulls<TextLayoutResult>(32)
+            val stampStyle = Type.caps().copy(color = c.accent, fontSize = 9.sp)
             val todayLabel = measurer.measure("TODAY", weekStyle)
             val bitmap = paperWithHoles(c.paper, c.ink.copy(alpha = if (c.dark) 0.5f else 0.34f)) {
                 val dash = PathEffect.dashPathEffect(floatArrayOf(2.dp.toPx(), 3.dp.toPx()))
@@ -182,8 +184,8 @@ fun TapeScrubber(
                 if (known) fill(i, scrubbing)
                 val px = if (scrubbing) g.cx(i) else g.side + g.colW * (pawlAt.value + 0.5f)
                 with(Reader) { pawls(px, g.top, g.top + g.tapeH, c.accent, 5.dp) }
-                val label = start.plusDays(i.toLong()).dayOfMonth.toString()
-                val tl = measurer.measure(label, Type.caps().copy(color = c.accent, fontSize = 9.sp))
+                val label = start.plusDays(i.toLong()).dayOfMonth
+                val tl = stamps[label] ?: measurer.measure(label.toString(), stampStyle).also { stamps[label] = it }
                 val x = (g.cx(i) - tl.size.width / 2f).coerceIn(g.side, (size.width - g.right - tl.size.width).coerceAtLeast(g.side))
                 val y = g.top + g.tapeH + 10.dp.toPx()
                 for ((left, text) in weeks) {
@@ -227,10 +229,13 @@ fun TapeScrubber(
                 }
                 true
             }.focusMark().focusable()
-            .pointerInput(cols, end, activity, density) {
-                val g = TapeGeo(size.width.toFloat(), size.height.toFloat(), cols, density.density, fontScale)
-                fun move(x: Float) { val i = g.colAt(x); if (i != liveIndex) { liveIndex = i; haptic(); scrub(start.plusDays(i.toLong())) } }
-                readChart(onFinish = { completed ->
+            .chartInput(cols, end, activity, density, reduce) { dispatcher ->
+                fun geometry() = TapeGeo(size.width.toFloat(), size.height.toFloat(), cols, density.density, fontScale)
+                fun move(x: Float) { val i = geometry().colAt(x); if (i != liveIndex) { liveIndex = i; haptic(); scrub(start.plusDays(i.toLong())) } }
+                readChart(dispatcher, accepts = { p ->
+                    val g = geometry()
+                    p.x >= g.side && p.x < g.side + g.tapeW && g.trackAt(p.y) >= 0
+                }, onFinish = { completed ->
                     scrubbing = false
                     if (!completed) liveIndex = indexOf(original) else if (!reduce) scope.launch { pawlAt.snapTo(liveIndex.toFloat()) }
                     settle(start.plusDays(liveIndex.toLong()))
@@ -240,7 +245,7 @@ fun TapeScrubber(
                     if (tap) {
                         val day = start.plusDays(liveIndex.toLong())
                         settle(day)
-                        val t = g.trackAt(position.y)
+                        val t = geometry().trackAt(position.y)
                         pickTrack(day, if (t >= 0 && activity.day(day).perTrack[t] > 0) t else -1)
                     }
                 }

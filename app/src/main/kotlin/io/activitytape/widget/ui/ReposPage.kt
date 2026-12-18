@@ -2,7 +2,6 @@ package io.activitytape.widget.ui
 
 import androidx.compose.animation.*
 import androidx.compose.foundation.background
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -139,7 +138,7 @@ private fun Strip(r: RepoStat, days: IntArray, scale: Int, activity: Activity) {
     val today = activity.today
     val c = LocalColors.current
     val tick = rememberTick()
-    var at by remember(r.repo, days.size) { mutableIntStateOf(-1) }
+    var at by rememberSaveable(r.repo, days.size, today) { mutableIntStateOf(-1) }
     val measurer = androidx.compose.ui.text.rememberTextMeasurer()
     val note = if (at < 0) "" else {
         val date = today.minusDays((days.size - 1 - at).toLong())
@@ -160,9 +159,13 @@ private fun Strip(r: RepoStat, days: IntArray, scale: Int, activity: Activity) {
                 CustomAccessibilityAction("Next day") { at = (at + 1) % days.size; true },
             )
         }
-        .pointerInput(days, tick) {
+        .chartInput(days, tick) { dispatcher ->
             val ins = Inset.toPx()
-            readChart { position, _ ->
+            var original = -1
+            readChart(dispatcher, accepts = {
+                original = at
+                it.x >= ins && it.x < size.width - ins && it.y in 0f..32.dp.toPx()
+            }, onFinish = { if (!it) at = original }) { position, _ ->
                 val i = (((position.x - ins) / (size.width - 2 * ins)) * days.size).toInt().coerceIn(0, days.lastIndex)
                 if (i != at) { at = i; tick() }
             }

@@ -42,7 +42,7 @@ jobs:
           cp app/build/outputs/apk/release/app-release-unsigned.apk out/Punctum-unsigned.apk
           BT="$ANDROID_HOME/build-tools/36.0.0"
           "$BT/aapt2" dump badging out/Punctum-unsigned.apk | grep -E "^package:|application-label:'" | tee out/apk-identity.txt
-          grep -Fq "package: name='io.activitytape.widget' versionCode='18' versionName='1.0.0'" out/apk-identity.txt
+          grep -Fq "package: name='io.activitytape.widget' versionCode='19' versionName='1.0.1'" out/apk-identity.txt
           cp unit-summary.txt app/build/reports/lint-results-{debug,release}.txt out/
           cd out && sha256sum Punctum-unsigned.apk > SHA256SUMS
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

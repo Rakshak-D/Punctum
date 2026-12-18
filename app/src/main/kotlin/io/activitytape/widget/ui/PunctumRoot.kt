@@ -67,7 +67,7 @@ fun PunctumRoot(vm: MainViewModel, requestedDay: LocalDate?, onDayConsumed: () -
     Box(Modifier.fillMaxSize().aurora(c) { if (reduce) 0f else pager.currentPage + pager.currentPageOffsetFraction }.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)), contentAlignment = Alignment.TopCenter) {
         Column(Modifier.widthIn(max = 680.dp).fillMaxSize().padding(top = top)) {
             Header(prefs.login, tabs, sync, pager.currentPage, { pager.currentPageOffsetFraction }, onTab = { scope.launch { if (reduce) pager.scrollToPage(it) else pager.animateScrollToPage(it) } }, onSync = vm::syncNow, onSettings = { settingsOpen = true })
-            HorizontalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1, key = { it }) { page ->
+            HorizontalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1, key = { "${prefs.login}:$it" }) { page ->
                 Box(Modifier.padding(horizontal = 12.dp)) {
                     when (page) {
                         0 -> key(prefs.login, reading) { TapePage(activity, sync, prefs.login, selected, arrivals, { selectedEpoch = it.takeUnless { date -> date == today }?.toEpochDay() }, vm::syncNow, bottom, vm::setLogin, prefs.syncHours == 0, prefs.hidden.size, passes) }
