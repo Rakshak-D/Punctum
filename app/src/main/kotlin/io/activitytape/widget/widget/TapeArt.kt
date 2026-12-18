@@ -131,22 +131,22 @@ class TapeArt(context: Context, private val density: Float, fontScale: Float) {
         val dimple = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = FAINT }
         // A hairline rim in the ink colour keeps every hole legible when the wallpaper behind it happens to match the paper.
         val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = dp(1f); color = Color.argb(95, 255, 255, 255) }
-        val band = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(30, 255, 255, 255) }
+        val weekend = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(115, 255, 255, 255) }
         val notch = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = max(dp(1f), 1f); color = Color.argb(150, 255, 255, 255) }
         val dashed = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = max(dp(1f), 1f); color = Color.argb(90, 255, 255, 255); pathEffect = DashPathEffect(floatArrayOf(dp(2f), dp(3f)), 0f) }
         for (i in 0 until cols) {
             val d = days[i]
-            // Weekends sit on darker stock, and a notch at both edges marks each Monday, so weeks can be counted without any text.
-            if (d.dayOfWeek.value >= 6) ci.drawRect(tape.left + colW * i, tape.top - dp(2f), tape.left + colW * (i + 1), tape.bottom + dp(2f), band)
+            // Round marks register weekends, and a notch at both edges marks each Monday, so weeks can be counted without any text.
+            if (d.dayOfWeek.value >= 6) ci.drawCircle(cx(i), tape.top - dp(2.5f), min(colW * 0.26f, dp(1f)), weekend)
             if (d.dayOfWeek.value == 1) { val x = tape.left + colW * i
                 ci.drawLine(x, tape.top - dp(4f), x, tape.top - dp(1f), notch); ci.drawLine(x, tape.bottom + dp(1f), x, tape.bottom + dp(4f), notch) }
             // A day that has not been read yet is a dashed strip, never a run of empty dimples: unread is not the same as quiet.
-            if (a != null && !a.known(d) && a.count(d) == 0) { ci.drawLine(cx(i), tape.top + rowH * 0.3f, cx(i), tape.bottom - rowH * 0.3f, dashed); continue }
-            val day = a?.day(d)
+            if (a == null || (!a.known(d) && a.count(d) == 0)) { ci.drawLine(cx(i), tape.top + rowH * 0.3f, cx(i), tape.bottom - rowH * 0.3f, dashed); continue }
+            val day = a.day(d)
             for (t in 0 until TRACKS) {
-                val n = day?.perTrack?.get(t) ?: 0
+                val n = day.perTrack[t]
                 if (n > 0) {
-                    val r = unit * (0.27f + 0.2f * min(1f, (n - 1) / 3f))
+                    val r = unit * (0.24f + 0.16f * min(1f, (n - 1) / 3f))
                     cp.drawCircle(cx(i), cy(t), r, punch); ci.drawCircle(cx(i), cy(t), r, rim)
                 }
                 else ci.drawCircle(cx(i), cy(t), max(dp(0.7f), unit * 0.07f), dimple)
@@ -157,9 +157,9 @@ class TapeArt(context: Context, private val density: Float, fontScale: Float) {
             // The column being read (see ui/Reader.kt): its holes fill with the accent, the feed hole engages, and two pawls close on it.
             val read = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
             val dayRead = a?.day(days[sel])
-            for (t in 0 until TRACKS) {
+            if (a != null && (a.known(m.selected) || m.count > 0)) for (t in 0 until TRACKS) {
                 val n = dayRead?.perTrack?.get(t) ?: 0
-                ca.drawCircle(cx(sel), cy(t), if (n > 0) unit * (0.27f + 0.2f * min(1f, (n - 1) / 3f)) else max(dp(1f), unit * 0.13f), read)
+                ca.drawCircle(cx(sel), cy(t), if (n > 0) unit * (0.24f + 0.16f * min(1f, (n - 1) / 3f)) else max(dp(1f), unit * 0.13f), read)
             }
             val ph = dp(4f); val half = ph * 0.78f; val gap = dp(1.5f)
             ca.drawPath(Path().apply { moveTo(cx(sel), tape.top - gap); lineTo(cx(sel) - half, tape.top - gap - ph); lineTo(cx(sel) + half, tape.top - gap - ph); close() }, read)

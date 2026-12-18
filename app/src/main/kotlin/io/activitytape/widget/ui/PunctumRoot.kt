@@ -64,7 +64,7 @@ fun PunctumRoot(vm: MainViewModel, requestedDay: LocalDate?, onDayConsumed: () -
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding().coerceAtLeast(24.dp)
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
-    Box(Modifier.fillMaxSize().aurora(c) { pager.currentPage + pager.currentPageOffsetFraction }.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)), contentAlignment = Alignment.TopCenter) {
+    Box(Modifier.fillMaxSize().aurora(c) { if (reduce) 0f else pager.currentPage + pager.currentPageOffsetFraction }.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)), contentAlignment = Alignment.TopCenter) {
         Column(Modifier.widthIn(max = 680.dp).fillMaxSize().padding(top = top)) {
             Header(prefs.login, tabs, sync, pager.currentPage, { pager.currentPageOffsetFraction }, onTab = { scope.launch { if (reduce) pager.scrollToPage(it) else pager.animateScrollToPage(it) } }, onSync = vm::syncNow, onSettings = { settingsOpen = true })
             HorizontalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1, key = { it }) { page ->

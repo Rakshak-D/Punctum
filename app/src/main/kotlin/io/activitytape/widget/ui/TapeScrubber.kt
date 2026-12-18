@@ -2,22 +2,16 @@ package io.activitytape.widget.ui
 
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.focusable
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
-import androidx.compose.foundation.gestures.horizontalDrag
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.key.*
-import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.TextLayoutResult
@@ -27,6 +21,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.activitytape.widget.domain.*
+import kotlinx.coroutines.launch
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -38,8 +33,7 @@ private val LONG = DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.ENGLISH)
 
 /**
  * Where everything sits on the tape, shared by the drawing and the touch handling so a tap always lands on the hole it hits.
- * One column per day; eight tracks of three hours; Mondays are marked at the tape's edges and weekends are printed on a
- * darker stock, so a week reads as a unit without any extra line through the middle of the tape.
+ * One column per day; eight tracks of three hours; Mondays are marked at the tape's edges and weekends have round edge marks, so a week reads as a unit without any extra line through the middle of the tape.
  */
 internal class TapeGeo(val width: Float, val height: Float, val cols: Int, density: Float, fontScale: Float) {
     val side = 36f * density
@@ -88,6 +82,8 @@ fun TapeScrubber(
     val density = androidx.compose.ui.platform.LocalDensity.current
     val cols = days
     val start = end.minusDays(cols - 1L)
+    val scope = rememberCoroutineScope()
+    val original by rememberUpdatedState(selected)
     val settle by rememberUpdatedState(onSettle)
     val scrub by rememberUpdatedState(onScrub)
     val pickTrack by rememberUpdatedState(onTrack)
@@ -107,29 +103,26 @@ fun TapeScrubber(
 
     // Where the pawls are, in columns. While a finger is on the tape they are exactly under it.
     val pawlAt = remember(cols, end) { Animatable(indexOf(selected).toFloat()) }
-    LaunchedEffect(liveIndex, scrubbing, reduce) {
-        if (scrubbing || reduce) pawlAt.snapTo(liveIndex.toFloat()) else pawlAt.animateTo(liveIndex.toFloat(), spring(dampingRatio = 0.72f, stiffness = 900f))
+    LaunchedEffect(selected, scrubbing, reduce, cols, end) {
+        if (!scrubbing) {
+            if (reduce) pawlAt.snapTo(indexOf(selected).toFloat())
+            else pawlAt.animateTo(indexOf(selected).toFloat(), spring(dampingRatio = 0.72f, stiffness = 900f))
+        }
     }
-
     val latest = activity.latest
     val fontScale = density.fontScale
     val desc = "Commit tape, $cols days ending ${end.format(LONG)}. Selected ${selected.format(LONG)}: ${spokenCount(activity.countLabel(selected))}. Swipe sideways to change day."
 
     // Rebuilt only when what it draws changes. A modifier that is a fresh lambda on every recomposition throws away the
     // cached tape bitmap each time a day settles.
-    val artwork = remember(activity, cols, c, start, track) {
+    val artwork = remember(activity, cols, c, start, track, density, measurer) {
         Modifier.drawWithCache {
             val g = TapeGeo(size.width, size.height, cols, density.density, fontScale)
             val labelStyle = Type.caps().copy(color = c.soft, fontSize = 9.sp)
             val weekStyle = Type.caps().copy(color = c.ink.copy(alpha = 0.62f), fontSize = 9.sp)
             val weeks = ArrayList<Pair<Float, TextLayoutResult>>()
+            val todayLabel = measurer.measure("TODAY", weekStyle)
             val bitmap = paperWithHoles(c.paper, c.ink.copy(alpha = if (c.dark) 0.5f else 0.34f)) {
-                // Weekends are a darker stock. The band ends exactly at a Monday boundary, which is where the week mark sits.
-                for (i in 0 until cols) {
-                    val d = start.plusDays(i.toLong())
-                    if (d.dayOfWeek == DayOfWeek.SATURDAY || d.dayOfWeek == DayOfWeek.SUNDAY)
-                        drawRect(c.ink.copy(alpha = if (c.dark) 0.10f else 0.065f), Offset(g.side + g.colW * i, g.top - 7.dp.toPx()), androidx.compose.ui.geometry.Size(g.colW, g.tapeH + 14.dp.toPx()))
-                }
                 val dash = PathEffect.dashPathEffect(floatArrayOf(2.dp.toPx(), 3.dp.toPx()))
                 for (i in 0 until cols) {
                     val date = start.plusDays(i.toLong())
@@ -156,18 +149,20 @@ fun TapeScrubber(
                 var first = true
                 for (i in 0 until cols) {
                     val d = start.plusDays(i.toLong())
+                    if (d.dayOfWeek.value >= 6) {
+                        drawCircle(c.ink.copy(alpha = 0.45f), min(g.colW * 0.26f, 1.dp.toPx()), Offset(g.cx(i), tickTop + tickLen / 2))
+                    }
                     if (d.dayOfWeek != DayOfWeek.MONDAY) continue
                     val x = g.side + g.colW * i
                     drawLine(c.ink.copy(alpha = 0.4f), Offset(x, tickTop), Offset(x, tickTop + tickLen), 1.dp.toPx())
                     drawLine(c.ink.copy(alpha = 0.4f), Offset(x, tickBottom), Offset(x, tickBottom + tickLen), 1.dp.toPx())
                     val text = if (first || d.dayOfMonth <= 7) "${d.dayOfMonth} ${d.format(MONTH).uppercase()}" else "${d.dayOfMonth}"
                     val layout = measurer.measure(text, weekStyle)
-                    if (x > lastRight + 6.dp.toPx() && x + layout.size.width < g.side + g.tapeW - 28.dp.toPx()) { weeks += x to layout; lastRight = x + layout.size.width }
+                    if (x > lastRight + 6.dp.toPx() && x + layout.size.width < g.side + g.tapeW - (if (end == activity.today) todayLabel.size.width + 6.dp.toPx() else 0f)) { weeks += x to layout; lastRight = x + layout.size.width }
                     first = false
                 }
             }
             val newestAt = latest?.let { l -> (l.day.toEpochDay() - start.toEpochDay()).toInt().takeIf { it in 0 until cols }?.let { it to trackOf(l.hour) } }
-            val todayLabel = measurer.measure("TODAY", labelStyle.copy(color = c.ink.copy(alpha = 0.62f)))
             val showToday = end == activity.today
             fun DrawScope.fill(i: Int, dim: Boolean) {
                 val d = activity.day(start.plusDays(i.toLong()))
@@ -185,7 +180,7 @@ fun TapeScrubber(
                 // itself, and follow the finger exactly while scrubbing.
                 val known = activity.known(start.plusDays(i.toLong())) || activity.day(start.plusDays(i.toLong())).count > 0
                 if (known) fill(i, scrubbing)
-                val px = g.side + g.colW * (pawlAt.value + 0.5f)
+                val px = if (scrubbing) g.cx(i) else g.side + g.colW * (pawlAt.value + 0.5f)
                 with(Reader) { pawls(px, g.top, g.top + g.tapeH, c.accent, 5.dp) }
                 val label = start.plusDays(i.toLong()).dayOfMonth.toString()
                 val tl = measurer.measure(label, Type.caps().copy(color = c.accent, fontSize = 9.sp))
@@ -232,25 +227,21 @@ fun TapeScrubber(
                 }
                 true
             }.focusMark().focusable()
-            .pointerInput(cols, end, activity) {
+            .pointerInput(cols, end, activity, density) {
                 val g = TapeGeo(size.width.toFloat(), size.height.toFloat(), cols, density.density, fontScale)
                 fun move(x: Float) { val i = g.colAt(x); if (i != liveIndex) { liveIndex = i; haptic(); scrub(start.plusDays(i.toLong())) } }
-                awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false)
-                    val slop = awaitHorizontalTouchSlopOrCancellation(down.id) { change, _ -> change.consume() }
-                    if (slop != null) {
-                        scrubbing = true; move(slop.position.x)
-                        horizontalDrag(slop.id) { move(it.position.x); it.consume() }
-                        scrubbing = false; settle(start.plusDays(liveIndex.toLong()))
-                    } else {
-                        val up = currentEvent.changes.firstOrNull { it.id == down.id && it.changedToUp() }
-                        if (up != null) {
-                            val day = start.plusDays(g.colAt(up.position.x).toLong())
-                            move(up.position.x); settle(day)
-                            // Touching a hole reads what it holds: that interval's commits.
-                            val t = g.trackAt(up.position.y)
-                            pickTrack(day, if (t >= 0 && activity.day(day).perTrack[t] > 0) t else -1)
-                        }
+                readChart(onFinish = { completed ->
+                    scrubbing = false
+                    if (!completed) liveIndex = indexOf(original) else if (!reduce) scope.launch { pawlAt.snapTo(liveIndex.toFloat()) }
+                    settle(start.plusDays(liveIndex.toLong()))
+                }) { position, tap ->
+                    scrubbing = !tap
+                    move(position.x)
+                    if (tap) {
+                        val day = start.plusDays(liveIndex.toLong())
+                        settle(day)
+                        val t = g.trackAt(position.y)
+                        pickTrack(day, if (t >= 0 && activity.day(day).perTrack[t] > 0) t else -1)
                     }
                 }
             }

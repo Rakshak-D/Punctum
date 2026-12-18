@@ -42,8 +42,9 @@ private fun hash(k: Int, t: Int): Int {
 }
 
 /** A night-owl's habits: a few holes at midday, a heavy evening, the odd small hour. Deterministic by column. */
+private val BIAS = intArrayOf(0, 0, 1, 1, 2, 3, 4, 3)
 private fun holeAt(k: Int, t: Int): Int {
-    val bias = intArrayOf(0, 0, 1, 1, 2, 3, 4, 3)[t]   // 0 none .. 4 large
+    val bias = BIAS[t]   // 0 none .. 4 large
     val r = (hash(k, t) and 0xFF) / 255f
     val weekend = k % 7 == 5 || k % 7 == 6
     val odds = if (weekend) 0.22f * bias else 0.33f * bias
@@ -59,7 +60,7 @@ fun TapeFeed(mode: Feed, modifier: Modifier = Modifier, height: Dp = 112.dp, des
     val c = LocalColors.current
     val reduce = LocalReduceMotion.current
     val moving = !reduce && mode == Feed.FEEDING
-    val phase = if (moving) rememberInfiniteTransition(label = "feed").animateFloat(0f, 60_000f, infiniteRepeatable(tween(60_000 * 380, easing = LinearEasing)), label = "phase").value else 0f
+    val progress = if (moving) rememberInfiniteTransition(label = "feed").animateFloat(0f, 60_000f, infiniteRepeatable(tween(60_000 * 380, easing = LinearEasing)), label = "phase") else null
     Canvas(
         modifier.fillMaxWidth().height(height).graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
             .then(if (description != null) Modifier.semantics { contentDescription = description } else Modifier.clearAndSetSemantics { }),
@@ -68,6 +69,7 @@ fun TapeFeed(mode: Feed, modifier: Modifier = Modifier, height: Dp = 112.dp, des
         val cols = 24
         val colW = size.width / cols; val rowH = size.height / TRACKS_FEED
         val unit = min(colW, rowH)
+        val phase = progress?.value ?: 0f
         val whole = floor(phase).toInt(); val frac = phase - whole
         val head = cols * 0.74f
         val cut = cols * 0.58f
@@ -119,19 +121,6 @@ fun TapeFeed(mode: Feed, modifier: Modifier = Modifier, height: Dp = 112.dp, des
 }
 
 private const val TRACKS_FEED = 8
-
-/** The hole language as an icon: how many commits a hole stands for, drawn at the four sizes it comes in. */
-@Composable
-fun HoleScale(modifier: Modifier = Modifier) {
-    val c = LocalColors.current
-    Canvas(modifier.height(22.dp).fillMaxWidth().clearAndSetSemantics { }) {
-        val u = 8.dp.toPx()
-        for (n in 1..4) {
-            val cx = 14.dp.toPx() + (n - 1) * 34.dp.toPx()
-            drawCircle(c.ink, holeRadius(u * 2f, n), Offset(cx, size.height / 2))
-        }
-    }
-}
 
 /** The punched pattern of the feeding tape, exposed so a test can prove it is neither empty nor solid. */
 internal fun feedPattern(columns: Int): IntArray = IntArray(columns * 8) { holeAt(it / 8, it % 8) }

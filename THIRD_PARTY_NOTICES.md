@@ -4,7 +4,7 @@ Punctum is MIT-licensed ([LICENSE](LICENSE)). It bundles and links the following
 
 ## Fonts (SIL Open Font License 1.1)
 
-The full texts are in `app/src/main/assets/licenses/` and linked from the app's settings.
+The full texts are in `app/src/main/assets/licenses/` and the typefaces are credited in About.
 
 - **Fraunces**, © 2018 The Fraunces Project Authors, <https://github.com/undercasetype/Fraunces>
 - **Instrument Sans**, © 2022 The Instrument Sans Project Authors, <https://github.com/Instrument/instrument-sans>
@@ -12,7 +12,7 @@ The full texts are in `app/src/main/assets/licenses/` and linked from the app's 
 
 ## Libraries (Apache License 2.0)
 
-Linked into the app: Android Jetpack (core-ktx, activity-compose, lifecycle, Compose UI, foundation, animation, Material 3, WorkManager) and the Kotlin standard library and coroutines they bring in.
+Linked into the app: Android Jetpack (core-ktx, activity-compose, lifecycle, Compose UI, foundation, animation, WorkManager) and the Kotlin standard library and coroutines they bring in.
 
 ## Test and build tooling (not shipped in the APK)
 

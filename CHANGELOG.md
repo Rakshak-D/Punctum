@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.0.0 · First stable release
+
+- Keep the atmospheric field across the full screen during a swipe. Respect reduced motion and light status bars.
+- Scroll from a chart, tap to choose, or drag across it to inspect. Compare two rolling weeks in IST.
+- Read Trail by topic in a scrolling sheet with a fixed-height key. Long histories render in rows.
+- Mark weekends on the paper edge. Group close Disc punches into slots and fit the rings to the available space.
+- Upgrade 2.x installations in place with versionCode 18 and the same certificate.
+
+The entries below describe development iterations in their original order. Their version names predate the stable numbering scheme.
+
 ## 2.5.0 · The dusk returns
 
 **Look**

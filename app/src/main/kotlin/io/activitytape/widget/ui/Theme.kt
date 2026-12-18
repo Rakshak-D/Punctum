@@ -70,7 +70,7 @@ object Type {
     private val display144 = fraunces(560, 144f); private val display144Light = fraunces(300, 144f)
     private val display48 = fraunces(520, 48f); private val display24 = fraunces(480, 24f)
     private val monoRegular = mono(400); private val monoMedium = mono(500)
-    private val sansRegular = sans(400); private val sansMedium = sans(500); private val sansSemi = sans(600)
+    private val sansRegular = sans(400); private val sansMedium = sans(500)
 
     fun numeral(size: TextUnit, light: Boolean = false) = TextStyle(fontFamily = if (light) display144Light else display144, fontSize = size, lineHeight = size, letterSpacing = (-0.02).sp)
     fun headline(size: TextUnit = 28.sp) = TextStyle(fontFamily = display48, fontSize = size, lineHeight = size * 1.12f, letterSpacing = (-0.01).sp)
@@ -80,7 +80,6 @@ object Type {
     fun data(size: TextUnit = 12.sp) = TextStyle(fontFamily = monoRegular, fontSize = size, lineHeight = size * 1.4f)
     fun body(size: TextUnit = 15.sp) = TextStyle(fontFamily = sansRegular, fontSize = size, lineHeight = size * 1.42f)
     fun bodyMedium(size: TextUnit = 15.sp) = TextStyle(fontFamily = sansMedium, fontSize = size, lineHeight = size * 1.42f)
-    fun label(size: TextUnit = 14.sp) = TextStyle(fontFamily = sansSemi, fontSize = size, lineHeight = size * 1.3f)
 }
 
 fun Color.toInt(): Int = toArgb()

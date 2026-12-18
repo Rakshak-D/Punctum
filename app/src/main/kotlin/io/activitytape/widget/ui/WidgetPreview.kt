@@ -67,9 +67,10 @@ private fun ArtCanvas(a: Art, modifier: Modifier) {
     val hues = LocalColors.current
     val papers = remember(a) { Triple(a.paper.asImageBitmap(), a.ink.asImageBitmap(), a.accent.asImageBitmap()) }
     Canvas(modifier) {
-        drawImage(papers.first, colorFilter = ColorFilter.tint(hues.paper))
-        drawImage(papers.second, colorFilter = ColorFilter.tint(hues.ink))
-        drawImage(papers.third, colorFilter = ColorFilter.tint(hues.accent))
+        val target = androidx.compose.ui.unit.IntSize(size.width.toInt(), size.height.toInt())
+        drawImage(papers.first, dstSize = target, colorFilter = ColorFilter.tint(hues.paper))
+        drawImage(papers.second, dstSize = target, colorFilter = ColorFilter.tint(hues.ink))
+        drawImage(papers.third, dstSize = target, colorFilter = ColorFilter.tint(hues.accent))
     }
 }
 
@@ -86,11 +87,11 @@ fun DesignPicker(activity: Activity?, prefs: Prefs, sync: SyncState, design: Des
             val on = d == design
             val shape = RoundedCornerShape(22.dp)
             Column(Modifier.weight(1f).semantics { selected = on }.pressable(role = androidx.compose.ui.semantics.Role.RadioButton,
-                label = (if (d == Design.DISC) "Disc widget: a ring for every day, a hole for every commit" else "Tape widget: a column for every day, eight intervals tall") + if (on) ", selected" else "") { onDesign(d) },
+                label = (if (d == Design.DISC) "Disc widget: daily rings with nearby commits joined into slots" else "Tape widget: a column for every day, eight intervals tall") + if (on) ", selected" else "") { onDesign(d) },
                 horizontalAlignment = Alignment.CenterHorizontally) {
                 Box(Modifier.fillMaxWidth().height(156.dp).clip(shape).aurora(hues) { 0f }.border(if (on) 2.dp else 1.dp, if (on) hues.ink else hues.ink.copy(alpha = 0.22f), shape), contentAlignment = Alignment.Center) {
                     val a = rememberArt(d, activity, prefs, sync, today, 136f, 136f)
-                    if (a != null) ArtCanvas(a, Modifier.size(136.dp))
+                    if (a != null) ArtCanvas(a, Modifier.widthIn(max = 136.dp).fillMaxWidth().aspectRatio(1f))
                 }
                 Spacer(Modifier.height(6.dp))
                 Caps(label, color = if (on) hues.ink else hues.soft, size = 9.sp)
@@ -132,7 +133,7 @@ fun WidgetPreview(activity: Activity?, prefs: Prefs, sync: SyncState, design: De
         Box(Modifier.size(w.dp + 24.dp, h.dp + 24.dp), contentAlignment = Alignment.Center) {
             if (a != null) {
                 val papers = remember(a) { Triple(a.paper.asImageBitmap(), a.ink.asImageBitmap(), a.accent.asImageBitmap()) }
-                val oldest = if (design == Design.DISC) today.minusDays(29) else a.geo.days.first()
+                val oldest = if (design == Design.DISC) today.minusDays(io.activitytape.widget.widget.WIDGET_HISTORY - 1L) else a.geo.days.first()
                 Canvas(Modifier.size(w.dp, h.dp)
                     .semantics {
                         contentDescription = "${design.name.lowercase().replaceFirstChar { it.uppercase() }} widget preview, ${actual.name}. $status. $selected, " +

@@ -45,10 +45,13 @@ fun AboutScreen(onClose: () -> Unit, topInset: androidx.compose.ui.unit.Dp, bott
             Heading("Reading the tape", first = true)
             Key("Each hole is a three-hour interval with commits. One commit cuts a small hole; four or more cut the largest.") { holeSizes() }
             Key("A column is a day. Eight rows run from midnight at the top to the evening at the bottom, in Indian Standard Time.") { tracks(c.ink) }
-            Key("Weekends are printed on a darker stock; a notch marks each Monday.") { weekend(c.ink) }
+            Key("Round marks above the tape show weekends. A notch marks each Monday.") { weekend(c.ink) }
             Key("A faint dot is a quiet interval. A dashed strip is a day that has not been read yet, which is not the same as quiet.") { unread(c.ink) }
             Key("Two small pawls close on the day being read. Touch a hole to read just its commits.") { reader(c.accent) }
             Key("A number followed by + counts what is indexed so far. A dash means nothing is known.") { plus(c.ink) }
+
+            Heading("Reading the Disc")
+            Para("The newest visible day runs around the outside. Read clockwise from midnight, with noon at the bottom. Close punches form a slot. The number counts every indexed commit on the highlighted ring.")
 
             Heading("Where the numbers come from")
             Para("Commits on the default branch of public repositories, authored by the account, as GitHub’s commit search indexes them. Days are cut at midnight in Indian Standard Time (UTC+05:30), not your local time.")
@@ -113,7 +116,7 @@ private fun DrawScope.tracks(ink: Color) {
 }
 
 private fun DrawScope.weekend(ink: Color) {
-    drawRect(ink.copy(alpha = 0.10f), Offset(size.width * 0.5f, 6.dp.toPx()), androidx.compose.ui.geometry.Size(size.width * 0.28f, size.height - 12.dp.toPx()))
+    for (i in 1..2) drawCircle(ink.copy(alpha = 0.45f), 1.dp.toPx(), Offset(size.width * (0.14f + 0.14f * i), 4.dp.toPx()))
     for (i in 0 until 6) for (t in 0 until 3) cut(Offset(size.width * (0.14f + 0.14f * i), size.height * (0.3f + 0.2f * t)), if ((i + t) % 3 == 0) 0.9.dp.toPx() else 2.4.dp.toPx())
     drawLine(ink.copy(alpha = 0.45f), Offset(size.width * 0.5f, 2.dp.toPx()), Offset(size.width * 0.5f, 6.dp.toPx()), 1.dp.toPx())
 }

@@ -27,13 +27,11 @@ class PunctumApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        instance = this
         migrateFromBuiltInAccount(settings, store)
         SyncScheduler.ensurePeriodic(this)
     }
 
     companion object {
-        @Volatile lateinit var instance: PunctumApp private set
 
         /**
          * Versions before 2.2 read one built-in account and one built-in Deep-ML repository, and kept the data on disk.

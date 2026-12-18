@@ -63,7 +63,7 @@ class WidgetRenderTest {
     }
 
     /** Inflates [views] at wDp×hDp inside an AppWidgetHostView, draws it over a backdrop and returns the result. */
-    fun shoot(name: String, wDp: Float, hDp: Float, night: Boolean, m: WidgetModel? = null, design: io.activitytape.widget.widget.Design = io.activitytape.widget.widget.Design.TAPE): Pair<Bitmap, View> {
+    fun shoot(name: String, wDp: Float, hDp: Float, night: Boolean, m: WidgetModel? = null, design: io.activitytape.widget.widget.Design = io.activitytape.widget.widget.Design.TAPE, transparent: Boolean = false): Pair<Bitmap, View> {
         app.settings.theme = if (night) "dark" else "light"   // the app's choice, not the launcher's, decides
         val ctx = configured(night); val d = ctx.resources.displayMetrics.density
         val w = (wDp * d).roundToInt(); val h = (hDp * d).roundToInt(); val margin = (14 * d).roundToInt()
@@ -79,7 +79,12 @@ class WidgetRenderTest {
             // The host swaps in "Couldn't add widget." when inflation throws; that is a hard failure, not a screenshot.
             check(hv.findViewById<View>(R.id.root) != null) { "Widget failed to inflate in the host ($name): see logcat AppWidgetHostView" }
             hv.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY)); hv.layout(0, 0, w, h)
-            val bmp = backdrop(w + 2 * margin, h + 2 * margin, night); val c = Canvas(bmp); c.translate(margin.toFloat(), margin.toFloat()); hv.draw(c)
+            val inset = if (transparent) 0 else margin
+            val bmp = if (transparent) Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                else backdrop(w + 2 * inset, h + 2 * inset, night)
+            val c = Canvas(bmp)
+            c.translate(inset.toFloat(), inset.toFloat())
+            hv.draw(c)
             result = bmp; host = hv
         }
         File(out, "$name.png").outputStream().use { result!!.compress(Bitmap.CompressFormat.PNG, 100, it) }
@@ -93,6 +98,11 @@ class WidgetRenderTest {
             shoot("widget_small_$tag", 150f, 150f, night)
             shoot("widget_wide_$tag", 320f, 140f, night)
             shoot("widget_tall_$tag", 320f, 300f, night)
+            if (!night) {
+                // The picker previews come from real RemoteViews with the same synthetic data as the gallery.
+                shoot("picker_tape", 320f, 140f, false, transparent = true)
+                shoot("picker_disc", 150f, 150f, false, design = Design.DISC, transparent = true)
+            }
             // The cramped end of each layout, where text is most likely to collide.
             shoot("widget_squat_$tag", 110f, 110f, night)
             shoot("widget_squat_wide_$tag", 180f, 100f, night)

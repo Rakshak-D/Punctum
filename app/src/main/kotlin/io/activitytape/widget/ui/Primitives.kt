@@ -2,11 +2,9 @@ package io.activitytape.widget.ui
 
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -58,7 +56,7 @@ fun Modifier.pressable(enabled: Boolean = true, role: Role? = Role.Button, label
 }
 
 /** Draws [count] holes using the shared hole language: radius grows with how many commits it stands for. */
-fun holeRadius(unit: Float, n: Int): Float = unit * (0.27f + 0.2f * min(1f, (n - 1).coerceAtLeast(0) / 3f))
+fun holeRadius(unit: Float, n: Int): Float = unit * (0.24f + 0.16f * min(1f, (n - 1).coerceAtLeast(0) / 3f))
 
 /** Paper with real holes, rendered once into a bitmap. The holes are transparent, so whatever is behind shows through. */
 fun androidx.compose.ui.draw.CacheDrawScope.paperWithHoles(paper: Color, rim: Color = Color.Unspecified, holes: DrawScope.() -> Unit): ImageBitmap {
@@ -84,7 +82,10 @@ private val rimColour = ThreadLocal<Color>().also { it.set(Color.Unspecified) }
 fun DrawScope.punch(center: Offset, r: Float) {
     drawCircle(Color.Black, r, center, blendMode = BlendMode.Clear)
     val rim = rimColour.get() ?: Color.Unspecified
-    if (rim != Color.Unspecified) drawCircle(rim, r + 0.5f * density, center, style = Stroke(1f * density))
+    if (rim != Color.Unspecified) {
+        val stroke = min(density, r * 0.23f)
+        drawCircle(rim, r + stroke / 2, center, style = Stroke(stroke))
+    }
 }
 
 @Composable
@@ -151,27 +152,12 @@ fun rememberTick(): () -> Unit {
         var last = 0L
         val tick: () -> Unit = {
             val now = android.os.SystemClock.uptimeMillis()
-            if (on && now - last >= 45) {
+            if (on && now - last >= 80) {
                 last = now
                 view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
             }
         }
         tick
-    }
-}
-
-/** A circle that slowly punches in and out; the loading mark. Static when the user asked for reduced motion. */
-@Composable
-fun PunchingDots(modifier: Modifier = Modifier, count: Int = 8) {
-    val c = LocalColors.current; val reduce = LocalReduceMotion.current
-    val t = if (reduce) 0.6f else rememberInfiniteTransition(label = "dots").animateFloat(0f, 1f, infiniteRepeatable(tween(1600, easing = LinearEasing)), label = "t").value
-    Canvas(modifier.height(18.dp)) {
-        val gap = size.width / count
-        for (i in 0 until count) {
-            val phase = ((t * count - i) % count + count) % count
-            val k = (1f - (phase / count)).coerceIn(0f, 1f)
-            drawCircle(c.ink.copy(alpha = 0.18f + 0.6f * k * k), gap * (0.12f + 0.12f * k), Offset(gap * (i + 0.5f), size.height / 2))
-        }
     }
 }
 
@@ -192,10 +178,14 @@ val Inset = 24.dp
 @Composable
 fun PaperLayer(modifier: Modifier = Modifier, build: DrawScope.() -> Unit = {}, overlay: (DrawScope.() -> Unit)? = null) {
     val c = LocalColors.current
-    androidx.compose.foundation.layout.Spacer(modifier.drawWithCache {
-        val bmp = paperWithHoles(c.paper, c.ink.copy(alpha = if (c.dark) 0.5f else 0.34f), build)
-        onDrawWithContent { drawImage(bmp); overlay?.invoke(this) }
-    })
+    val currentOverlay by rememberUpdatedState(overlay)
+    val sheet = remember(c, build) {
+        Modifier.drawWithCache {
+            val bmp = paperWithHoles(c.paper, c.ink.copy(alpha = if (c.dark) 0.5f else 0.34f), build)
+            onDrawWithContent { drawImage(bmp); currentOverlay?.invoke(this) }
+        }
+    }
+    androidx.compose.foundation.layout.Spacer(modifier.then(sheet))
 }
 
 /** Plain paper strip with side padding, for text between punched layers. */

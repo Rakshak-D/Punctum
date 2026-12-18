@@ -20,14 +20,44 @@ private val HM = DateTimeFormatter.ofPattern("HH:mm", Locale.ENGLISH).withZone(I
 /** Where on the 24-hour dial a minute of the day sits: midnight at the top, noon at the bottom, clockwise, as on a 24-hour watch. */
 fun dialAngle(minuteOfDay: Int): Double = minuteOfDay / 1440.0 * 2 * PI
 
-/**
- * The Disc. The punched tape rolled into a reel: every day is a ring, the newest outermost, and every commit is a hole cut in
- * its day's ring at the minute it was made. A busy evening is a slot, a quiet day an unbroken ring, a habit a spoke of holes
- * running through the rings. The wallpaper shows through the holes exactly as it does through the tape.
- *
- * The selected day's ring is read the way the tape's column is: its holes fill with the accent and two pawls close on it.
- * Today's ring stays the heavier outer ring however far back you read, and its count stays printed.
- */
+internal const val WIDGET_HISTORY = 30
+
+/** Radii in mask pixels. Include ink and the selection stroke in the clearance. */
+internal class Reel(outer: Float, density: Float, strip: Boolean) {
+    val edge = outer - 4f * density
+    val hub = if (strip) 6f * density else max(17f * density, outer * 0.36f)
+    private val space = (edge - hub - 3f * density).coerceAtLeast(0f)
+    val count = (1 + (space / (6.5f * density)).toInt()).coerceAtMost(WIDGET_HISTORY)
+    val pitch = if (count > 1) space / (count - 1) else 6.5f * density
+    val hole = min(1.85f * density, pitch * 0.25f)
+    fun radius(index: Int) = edge - (count - 1 - index) * pitch
+}
+
+internal data class Slot(val start: Int, val span: Int, val count: Int)
+
+/** Join minutes closer than a punch diameter, cutting the circular sequence at a real gap. */
+internal fun slots(minutes: List<Int>, radius: Float, clearance: Float): List<Slot> {
+    if (minutes.isEmpty()) return emptyList()
+    val times = minutes.sorted()
+    val gap = 1440 * asin((clearance / (2 * radius)).coerceIn(0f, 1f)) / PI
+    val result = ArrayList<Slot>()
+    var start = 0
+    for (i in 1..times.size) {
+        if (i == times.size || times[i] - times[i - 1] > gap) {
+            result += Slot(times[start], times[i - 1] - times[start], i - start)
+            start = i
+        }
+    }
+    if (1440 + times.first() - times.last() <= gap) {
+        val last = result.removeAt(result.lastIndex)
+        if (result.isEmpty()) return listOf(last.copy(span = 1440))
+        val first = result.first()
+        result[0] = Slot(last.start, 1440 + first.start + first.span - last.start, first.count + last.count)
+    }
+    return result
+}
+
+/** Each day is a groove. Preserve the minute endpoints of bursts and the exact count in the hub. */
 class DiscArt(context: Context, private val density: Float, fontScale: Float) {
     private val rowPx = context.resources.getDimensionPixelSize(R.dimen.commit_row_height)
     private val screenScale = density / context.resources.displayMetrics.density
@@ -40,7 +70,6 @@ class DiscArt(context: Context, private val density: Float, fontScale: Float) {
     private fun sp(v: Float) = v * density * fs
     private val SOFT = Color.argb(165, 255, 255, 255)
     private val FAINT = Color.argb(62, 255, 255, 255)
-    private val HAIR = Color.argb(70, 255, 255, 255)
 
     private fun type(size: Float, face: Typeface, align: Paint.Align = Paint.Align.LEFT, spacing: Float = 0f, variation: String? = null, color: Int = Color.WHITE) =
         Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
@@ -73,7 +102,7 @@ class DiscArt(context: Context, private val density: Float, fontScale: Float) {
         val pad = dp(if (kind == Kind.STRIP || kind == Kind.SMALL) 10f else 14f)
         val box: RectF; var panel: RectF? = null; var bar: RectF? = null
         when (kind) {
-            Kind.STRIP -> { val d = H - 2 * pad; box = RectF(pad, pad, pad + d, pad + d); panel = RectF(box.right + dp(10f), pad, W - pad, H - pad) }
+            Kind.STRIP -> { val d = min(H - 2 * pad, W * 0.38f); box = RectF(pad, pad, pad + d, pad + d); panel = RectF(box.right + dp(10f), pad, W - pad, H - pad) }
             Kind.SMALL -> {
                 val barH = dp(24f)
                 val avail = RectF(pad, pad, W - pad, H - pad - barH)
@@ -88,18 +117,12 @@ class DiscArt(context: Context, private val density: Float, fontScale: Float) {
         // ---------- the disc ----------
         val cx = box.centerX(); val cy = box.centerY()
         val outer = box.width() / 2
-        val edge = outer - dp(if (kind == Kind.STRIP) 3f else 5f)      // the newest ring, inside the hour ticks
-        val strip = kind == Kind.STRIP
-        val hub = if (strip) dp(7f) else max(dp(17f), outer * 0.36f)
-        val usable = edge - hub - dp(3f)
-        val n = (usable / dp(if (strip) 2.3f else 3.1f)).toInt().coerceIn(if (strip) 4 else 6, 30)
-        val pitch = if (n > 1) usable / (n - 1) else usable
-        val holeR = (pitch * 0.40f).coerceIn(dp(0.9f), dp(2.6f))
+        val reel = Reel(outer, density, kind == Kind.STRIP)
+        val hub = reel.hub
+        val n = reel.count
         val end = minOf(m.today, m.selected.plusDays(n - 1L))
         val days = (n - 1 downTo 0).map { end.minusDays(it.toLong()) }     // oldest first, like the tape
-        fun ring(i: Int) = edge - (n - 1 - i) * pitch                      // newest outermost
-        fun at(i: Int, minute: Int): PointF { val t = dialAngle(minute); val r = ring(i); return PointF(cx + r * sin(t).toFloat(), cy - r * cos(t).toFloat()) }
-
+        fun ring(i: Int) = reel.radius(i)
         val groove = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = max(dp(0.6f), 1f); color = Color.argb(46, 255, 255, 255) }
         val dash = Paint(groove).apply { pathEffect = DashPathEffect(floatArrayOf(dp(1.6f), dp(2.6f)), 0f); color = Color.argb(70, 255, 255, 255) }
         val strong = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = dp(1.2f); color = Color.argb(150, 255, 255, 255) }
@@ -110,51 +133,55 @@ class DiscArt(context: Context, private val density: Float, fontScale: Float) {
             val unread = a != null && !a.known(d) && a.count(d) == 0
             val weekend = d.dayOfWeek.value >= 6
             when {
-                i == todayIx -> ci.drawCircle(cx, cy, ring(i), strong)
                 unread || noData -> ci.drawCircle(cx, cy, ring(i), dash)
+                i == todayIx -> ci.drawCircle(cx, cy, ring(i), strong)
                 else -> ci.drawCircle(cx, cy, ring(i), if (weekend) Paint(groove).apply { color = Color.argb(84, 255, 255, 255) } else groove)
             }
         }
-        // the hours: four notches on the rim, and their numbers when there is room for them
+        // Four short hour marks outside the punches.
         val tick = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = max(dp(0.9f), 1f); color = Color.argb(120, 255, 255, 255) }
         for (hr in 0 until 24 step 6) {
             val t = dialAngle(hr * 60); val s = sin(t).toFloat(); val c = cos(t).toFloat()
-            val r0 = outer - dp(if (hr % 12 == 0) 4.5f else 3f); val r1 = outer
+            val r0 = outer - dp(if (hr % 12 == 0) 1.6f else 1f); val r1 = outer
             ci.drawLine(cx + r0 * s, cy - r0 * c, cx + r1 * s, cy - r1 * c, tick)
         }
-        // holes
-        // A hairline rim keeps every hole legible on a wallpaper as dark as the paper, where a hole alone would vanish.
-        val readRim = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = max(dp(0.7f), 1f); color = Color.argb(170, 255, 255, 255) }
-        val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
+        val selectedInk = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
+        val outline = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(155, 255, 255, 255) }
+        val erase = Paint(punch)
         for (i in days.indices) {
-            val d = a?.day(days[i]) ?: continue
-            for (c in d.commits) {
-                val p = at(i, Ist.minuteOfDay(c.epochMs))
-                cp.drawCircle(p.x, p.y, holeR, punch)
-                ci.drawCircle(p.x, p.y, holeR + dp(0.35f), readRim)
-                if (i == sel) ca.drawCircle(p.x, p.y, holeR, fill)
+            val radius = ring(i)
+            val day = a?.day(days[i]) ?: continue
+            if (i == sel) {
+                val line = if (a.known(days[i])) strong else dash
+                ca.drawCircle(cx, cy, radius, Paint(line).apply { color = Color.WHITE; strokeWidth = dp(1f) })
             }
-        }
-        if (sel >= 0) {
-            // the ring being read, and the two pawls that close on it at midnight
-            val r = ring(sel)
-            ca.drawCircle(cx, cy, r, Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = dp(1.3f); color = Color.WHITE })
-            val ph = dp(3.6f); val half = ph * 0.78f; val g = dp(1.2f)
-            ca.drawPath(Path().apply { moveTo(cx, cy - r - g); lineTo(cx - half, cy - r - g - ph); lineTo(cx + half, cy - r - g - ph); close() }, fill)
-            ca.drawPath(Path().apply { moveTo(cx, cy - r + g); lineTo(cx - half, cy - r + g + ph); lineTo(cx + half, cy - r + g + ph); close() }, fill)
-        }
-        a?.latest?.let { c ->   // a fresh commit (under three hours old) glows
-            val di = days.indexOf(c.day)
-            if (di >= 0 && m.nowMs - c.epochMs in 0 until 3 * 3_600_000L) {
-                val p = at(di, Ist.minuteOfDay(c.epochMs))
-                ca.drawCircle(p.x, p.y, holeR * 2.6f, Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = Color.WHITE; strokeWidth = dp(1.1f) })
+            val rim = reel.hole + dp(0.55f)
+            val bursts = slots(day.commits.map { Ist.minuteOfDay(it.epochMs) }, radius, 2 * rim + dp(0.65f))
+            for (slot in bursts) {
+                fun mark(canvas: Canvas, paint: Paint, width: Float) {
+                    if (slot.span == 0) {
+                        val angle = dialAngle(slot.start)
+                        paint.style = Paint.Style.FILL
+                        canvas.drawCircle(cx + radius * sin(angle).toFloat(), cy - radius * cos(angle).toFloat(), width, paint)
+                    } else {
+                        paint.style = Paint.Style.STROKE
+                        paint.strokeCap = Paint.Cap.ROUND
+                        paint.strokeWidth = 2 * width
+                        canvas.drawArc(cx - radius, cy - radius, cx + radius, cy + radius,
+                            slot.start / 4f - 90f, slot.span / 4f, false, paint)
+                    }
+                }
+                mark(cp, punch, reel.hole)
+                mark(ci, outline, rim)
+                mark(ci, erase, reel.hole)
+                if (i == sel) mark(ca, selectedInk, reel.hole)
             }
         }
 
         // ---------- the number ----------
         val numText = a?.countLabel(m.selected) ?: "—"
         val count = m.count
-        val numberInHub = hub >= dp(17f)
+        val numberInHub = kind != Kind.STRIP
         var number = RectF()
         fun numeral(x: Float, centreY: Float, maxW: Float, maxH: Float, align: Paint.Align): RectF {
             val weight = if (noData || count == 0) 300 else 560
@@ -163,7 +190,7 @@ class DiscArt(context: Context, private val density: Float, fontScale: Float) {
             p.textSize = size
             val b = Rect(); p.getTextBounds(numText, 0, numText.length, b)
             if (b.width() > maxW) { size *= maxW / b.width(); p.textSize = size; p.getTextBounds(numText, 0, numText.length, b) }
-            val base = centreY + b.height() / 2f
+            val base = centreY - b.exactCenterY()
             return ci.text(numText, x, base, p).also { number = it }
         }
         if (numberInHub) numeral(cx, cy, hub * 1.5f, hub * 1.1f, Paint.Align.CENTER)
@@ -184,10 +211,10 @@ class DiscArt(context: Context, private val density: Float, fontScale: Float) {
             noData && m.error.isNotEmpty() -> "RETRY"
             noData -> "LOAD"
             m.error.isNotEmpty() -> "RETRY"
-            a!!.snapshot.partial -> "PARTIAL"
+            a.snapshot.partial -> "PARTIAL"
             else -> whenLabel(Ist.day(m.fetchedMs), m.today).let { d -> (if (d.isEmpty()) "" else "$d ") + HM.format(Instant.ofEpochMilli(m.fetchedMs)) }
         }
-        val shout = m.loading || m.error.isNotEmpty() || noData || stale || (a?.snapshot?.partial == true)
+        val shout = m.loading || m.error.isNotEmpty() || noData || stale || a.snapshot.partial
         fun drawRefresh(cx0: Float, cy0: Float, r: Float) {
             val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = Color.WHITE; strokeWidth = dp(1.4f); strokeCap = Paint.Cap.ROUND }
             ca.drawArc(RectF(cx0 - r, cy0 - r, cx0 + r, cy0 + r), -60f, 290f, false, p)
@@ -212,7 +239,7 @@ class DiscArt(context: Context, private val density: Float, fontScale: Float) {
             val path = Path().apply { moveTo(x - dir * s * 0.5f, cyc - s); lineTo(x + dir * s * 0.5f, cyc); lineTo(x - dir * s * 0.5f, cyc + s) }
             (if (enabled) ca else ci).drawPath(path, p)
         }
-        val canPrev = days.isNotEmpty() && m.selected > days.first()
+        val canPrev = m.selected > m.today.minusDays(WIDGET_HISTORY - 1L)
         val canNext = m.selected < m.today
 
         var hero = RectF(cx - hub - dp(6f), cy - hub - dp(6f), cx + hub + dp(6f), cy + hub + dp(6f))
@@ -223,7 +250,7 @@ class DiscArt(context: Context, private val density: Float, fontScale: Float) {
         fun controls(r: RectF) {
             // With nothing indexed there is nothing to step through; and a row too narrow for two touchable arrows has none.
             val tap = min(minTap, r.width() / 2f - dp(1f))
-            if (noData || tap < dp(24f)) return
+            if (noData || tap < dp(24f) || r.height() < dp(24f)) return
             val cyc = r.centerY()
             prev = RectF(r.left, r.top, r.left + tap, r.bottom).also { chevron(it.centerX(), cyc, -1, canPrev) }
             next = RectF(r.right - tap, r.top, r.right, r.bottom).also { chevron(it.centerX(), cyc, 1, canNext) }
@@ -232,7 +259,7 @@ class DiscArt(context: Context, private val density: Float, fontScale: Float) {
             if (!m.isToday && !noData) {
                 // reading an earlier day: its date, then today's count so the present is never out of sight
                 val tl = caps(8.5f, Paint.Align.LEFT, Color.WHITE); val nl = caps(8.5f)
-                val todayText = "TODAY ${a!!.countLabel(m.today)}"
+                val todayText = "TODAY ${a.countLabel(m.today)}"
                 var date = dateWord(tl, room); if (date.isNotEmpty() && tl.measureText(date) + nl.measureText("  ·  $todayText") > room) date = ""
                 var text = todayText
                 if (nl.measureText(todayText) > room) text = a.countLabel(m.today)
@@ -263,12 +290,13 @@ class DiscArt(context: Context, private val density: Float, fontScale: Float) {
                     hero = RectF(0f, 0f, p.left + nr.width() + dp(10f), H)
                 }
                 val line = caps(8f, Paint.Align.LEFT, if (m.isToday) SOFT else Color.WHITE)
-                val label = dateWord(line, p.width() * 0.5f, todayWord = true)
-                val lx = if (numberInHub) p.left else number.right + dp(10f)
+                val lx = number.right + dp(8f)
+                val room = p.right - lx - dp(16f)
+                val label = dateWord(line, room, todayWord = true).takeIf { line.measureText(it) <= room }.orEmpty()
                 if (label.isNotEmpty()) (if (m.isToday) ci else ca).text(label, lx, p.top + sp(8f), line)
                 syncRect = sync(W - pad, p.top + sp(9f), false, dp(60f))
                 // stepping sits to the right of the number
-                val bx = RectF(max(lx + dp(4f), W - pad - 2 * minTap - dp(6f)), max(p.top, p.bottom - dp(34f)), W - pad, p.bottom)
+                val bx = RectF(max(lx + dp(4f), W - pad - 2 * minTap - dp(6f)), max(p.top + dp(14f), p.bottom - dp(34f)), W - pad, p.bottom)
                 controls(bx)
             }
             Kind.WIDE, Kind.TALL -> {
@@ -276,7 +304,7 @@ class DiscArt(context: Context, private val density: Float, fontScale: Float) {
                 val base = p.top + sp(9.5f)
                 syncRect = sync(p.right, base, true, p.width() * 0.6f)
                 val dl = caps(9.5f, Paint.Align.LEFT, if (m.isToday) SOFT else Color.WHITE)
-                val dw = dateWord(dl, p.width() - (syncRect.width()).coerceAtMost(p.width() * 0.5f))
+                val dw = dateWord(dl, max(dp(18f), syncRect.left - p.left + dp(8f)))
                 if (dw.isNotEmpty()) (if (m.isToday) ci else ca).text(dw, p.left, base, dl)
                 val capP = fit(caps(8.5f), caption, p.width())
                 ci.text(caption, p.left, base + sp(15f), capP)

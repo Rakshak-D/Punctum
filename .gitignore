@@ -10,6 +10,10 @@ __pycache__/
 APK/
 APK-v*/
 shots/
+release-output/
+evidence/
+*.mp4
+*.webm
 *.apk
 *.aab
 *.bundle

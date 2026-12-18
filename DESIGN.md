@@ -21,13 +21,13 @@ A first-time viewer should be able to read the tape from the tape alone.
 
 - **A column is a day. Eight rows are three hours each**, midnight at the top, in Indian Standard Time.
 - **A hole is an interval with commits; its size is how many** (one to four). A faint dimple is a quiet interval. A **dashed strip** is a day not read yet, which is not the same as quiet.
-- **Weekends are printed on darker stock.** A notch at the top and bottom edge marks every Monday, with its date beneath. There is no centre line: nothing on the tape suggests a track to follow.
+- **Two fine round marks register the weekend at the upper edge.** A notch at the top and bottom edge marks every Monday, with its date beneath. There is no centre line: nothing on the tape suggests a track to follow.
 - **The reader.** Two pawls close on the day being read and its holes fill with the accent. Touching a hole reads that interval alone; the other intervals dim. Today keeps a solid tick at the edge when another day is being read, and its count stays printed.
 - A number ending in + counts what is indexed so far. A dash means nothing is known.
 
 ## The Disc
 
-The widget's second design rolls the tape into a reel. Each day is a ring, today outermost; each commit is a hole at its minute on a 24-hour dial (midnight at the top, as on the tape). A busy evening is a slot, a quiet day an unbroken ring, a habit a spoke of holes. The ring being read is lit in the accent with the same two pawls at midnight; today's ring stays the heavier one however far back you step. It is stepped with ‹ › and returns with the label between them. Everything the tape widget promises (real holes, per-widget day, truthful unread days, accessible labels) the Disc keeps.
+The widget's second design rolls the tape into a reel. Its outer ring is the newest visible day. Each ring has a 24-hour dial (midnight at the top, as on the tape). A single punch sits at its minute. Neighbouring punches join into round-ended slots, including across midnight. Count every commit in the figure. Leave at least 6 dp between ring centres and use one ring when space is tight. The reader follows the selected groove in accent ink. It is stepped with ‹ › and returns with the label between them. Everything the tape widget promises (real holes, per-widget day, truthful unread days, accessible labels) the Disc keeps.
 
 ## Words
 
@@ -40,3 +40,7 @@ Movement shows a change of reading, an arrival or an opening, and nothing else: 
 ## Accessibility
 
 A two-tone keyboard focus outline stays visible on both sides of the sheet. Every drawn control has a spoken label and an action; every chart reads out on touch or by custom action. Check narrow and wide captures, landscape, launcher resizing and enlarged type.
+
+## Handling the paper
+
+Reserve the margins for registration and keep readouts clear of the holes. Trail prints each topic and count on a line above its punches. Its key stays in reach while the paper moves underneath. Vertical movement feeds the sheet, horizontal movement reads a row and a tap chooses on release. Bound the moving light to the extra paper width, and centre it when motion is off.

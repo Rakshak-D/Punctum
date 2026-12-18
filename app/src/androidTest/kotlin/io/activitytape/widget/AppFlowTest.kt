@@ -125,23 +125,46 @@ class AppFlowTest {
     }
 
     @Test fun everyTabOpensWithItsOwnContent() {
-        for ((tab, marker) in listOf("RHYTHM" to "LAST WEEK", "REPOS" to "repositories", "TRAIL" to "SOLVED", "TAPE" to "LANTERN")) {
+        for ((tab, marker) in listOf("RHYTHM" to "PRIOR 7D", "REPOS" to "repositories", "TRAIL" to "SOLVED", "TAPE" to "LANTERN")) {
             device.findObject(By.pkg(pkg).descStartsWith("$tab tab")).click()
             if (tab == "TAPE" && ctx.resources.configuration.screenHeightDp < 800) {
                 assertNotNull(stable(By.pkg(pkg).desc("TAPE tab, selected")))
                 revealHeading(By.pkg(pkg).textContains(marker))
             }
-            assertTrue("$tab content missing", device.wait(Until.hasObject(By.pkg(pkg).textContains(marker)), PATIENCE))
+            val content = if (tab == "RHYTHM") By.pkg(pkg).descContains(marker) else By.pkg(pkg).textContains(marker)
+            assertTrue("$tab content missing", device.wait(Until.hasObject(content), PATIENCE))
             // Pager neighbours can publish semantics before the first visible frame of a change.
             assertNotNull("$tab never became selected", stable(By.pkg(pkg).desc("$tab tab, selected")))
-            assertNotNull("$tab content did not settle", stable(By.pkg(pkg).textContains(marker)))
+            assertNotNull("$tab content did not settle", stable(content))
             shot("app_tab_${tab.lowercase()}")
         }
+    }
+
+    @Test fun rapidTabChangesAndAChartSwipeKeepTheIntendedPage() {
+        fun tab(name: String) = By.pkg(pkg).descStartsWith("$name tab")
+        val positions = listOf("TRAIL", "TAPE", "REPOS", "RHYTHM").map { device.findObject(tab(it)).visibleBounds }
+        for (r in positions) device.click(r.centerX(), r.centerY())
+        assertNotNull(stable(By.pkg(pkg).desc("RHYTHM tab, selected")))
+        val chart = By.pkg(pkg).descStartsWith("Punch card of commits")
+        val b = stable(chart)!!.visibleBounds
+        device.swipe(b.left + b.width() / 4, b.centerY(), b.right - b.width() / 4, b.centerY(), 30)
+        assertNotNull(stable(By.pkg(pkg).desc("RHYTHM tab, selected")))
+        device.swipe(b.centerX(), b.centerY(), b.centerX(), b.centerY() - b.height() / 2, 35)
+        val after = stable(chart)!!.visibleBounds
+        assertTrue("vertical swipe did not move $b to $after", after.bottom < b.bottom - 10)
+        shot("rhythm_after_scroll")
     }
 
     @Test fun settingsPersistTheme() {
         device.findObject(By.pkg(pkg).desc("Settings")).click()
         assertTrue(device.wait(Until.hasObject(By.pkg(pkg).text("Settings")), PATIENCE))
+        assertNotNull(stable(By.pkg(pkg).descStartsWith("Disc widget preview")))
+        shot("app_settings")
+        stable(By.pkg(pkg).descStartsWith("About Punctum"))!!.click()
+        assertNotNull(stable(By.pkg(pkg).desc("Close about")))
+        shot("app_about")
+        device.pressBack()
+        assertNotNull(stable(By.pkg(pkg).desc("Close settings")))
         // The appearance cards sit below the widget preview, so reach them the way a person does: by scrolling the sheet.
         val sheet = device.findObject(By.pkg(pkg).scrollable(true))
         val dark = sheet?.scrollUntil(androidx.test.uiautomator.Direction.DOWN, Until.findObject(By.pkg(pkg).text("DARK"))) ?: device.findObject(By.pkg(pkg).text("DARK"))
@@ -171,6 +194,7 @@ class AppFlowTest {
             hide = device.wait(Until.findObject(By.pkg(pkg).text("HIDE")), 6_000)
         }
         assertNotNull("expanded repository did not offer HIDE (row said: $desc)", hide)
+        shot("app_expanded")
         hide!!.click()
         // the ViewModel writes the setting asynchronously, so poll instead of reading it the instant the button is tapped
         val saveBy = System.currentTimeMillis() + PATIENCE

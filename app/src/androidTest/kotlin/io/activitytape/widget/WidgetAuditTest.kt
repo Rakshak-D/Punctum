@@ -92,6 +92,31 @@ class WidgetAuditTest {
         assertTrue(app.repository.state.value is SyncState.Failed)
     }
 
+    @Test fun changingAccountDuringARequestRejectsTheOldResponseAndQueuedRevision() {
+        val entered = java.util.concurrent.CountDownLatch(1)
+        val release = java.util.concurrent.CountDownLatch(1)
+        val revision = app.settings.revision
+        app.httpFactory = { _ -> io.activitytape.widget.data.Http {
+            entered.countDown()
+            release.await(10, java.util.concurrent.TimeUnit.SECONDS)
+            io.activitytape.widget.data.HttpResult(200, """{"items":[],"total_count":0,"incomplete_results":false}""", emptyMap())
+        } }
+        val worker = kotlin.concurrent.thread { app.repository.syncBlocking(revision) }
+        try {
+            assertTrue(entered.await(10, java.util.concurrent.TimeUnit.SECONDS))
+            app.repository.changeLogin("second-fixture")
+        } finally {
+            release.countDown()
+            worker.join(10_000)
+        }
+        assertFalse(worker.isAlive)
+        assertFalse(app.repository.syncBlocking(revision))
+        assertEquals("second-fixture", app.settings.login)
+        assertNull(app.store.read("fixture"))
+        assertNull(app.repository.snapshot.value)
+        io.activitytape.widget.work.SyncScheduler.cancelPending(target)
+    }
+
     private fun options(minW: Int, minH: Int, maxW: Int, maxH: Int, vararg sizes: SizeF) = Bundle().apply {
         putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, minW); putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, minH)
         putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, maxW); putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, maxH)

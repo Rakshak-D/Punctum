@@ -64,11 +64,14 @@ open class PunctumWidget : AppWidgetProvider() {
         when (intent.action) {
             ACTION_SELECT -> {
                 val id = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, 0)
-                val day = LocalDate.ofEpochDay(intent.getLongExtra(EXTRA_DAY, Ist.today().toEpochDay()))
+                val today = Ist.today()
+                val epoch = intent.getLongExtra(EXTRA_DAY, Long.MIN_VALUE)
+                if (id <= 0 || epoch !in today.minusDays(WIDGET_HISTORY - 1L).toEpochDay()..today.toEpochDay()) return
+                val day = LocalDate.ofEpochDay(epoch)
                 val settings = context.app().settings
                 val now = System.currentTimeMillis()
                 // Tapping the selected column again returns to today.
-                if (selectedDay(context, id, Ist.today(now), now) == day || day == Ist.today(now)) settings.setWidgetDay(id, null, now) else settings.setWidgetDay(id, day, now)
+                if (day == today || (intent.data?.host != "step" && selectedDay(context, id, today, now) == day)) settings.setWidgetDay(id, null, now) else settings.setWidgetDay(id, day, now)
                 dispatch(context) { renderBatch(it, intArrayOf(id)) }
             }
             ACTION_SYNC -> if (System.currentTimeMillis() > context.app().settings.syncingUntil) SyncScheduler.syncNow(context, userAsked = true)
@@ -128,7 +131,7 @@ open class PunctumWidget : AppWidgetProvider() {
         fun selectedDay(c: Context, id: Int, today: LocalDate, nowMs: Long = System.currentTimeMillis()): LocalDate {
             val settings = c.app().settings
             val sel = settings.widgetDay(id) ?: return today
-            if (nowMs - settings.widgetDaySetAt(id) !in 0 until SELECTION_TTL_MS || sel !in today.minusDays(29)..today) { settings.setWidgetDay(id, null, nowMs); return today }
+            if (nowMs - settings.widgetDaySetAt(id) !in 0 until SELECTION_TTL_MS || sel !in today.minusDays(WIDGET_HISTORY - 1L)..today) { settings.setWidgetDay(id, null, nowMs); return today }
             return sel
         }
 
@@ -294,10 +297,10 @@ open class PunctumWidget : AppWidgetProvider() {
                 rv.setOnClickPendingIntent(hit, intent); rv.setContentDescription(hit, description)
             }
             fun select(day: LocalDate, code: Int) = PendingIntent.getBroadcast(c, id * 100 + code, Intent(c, PunctumWidget::class.java).setAction(ACTION_SELECT)
-                .setData("punctum://select/$id/${day.toEpochDay()}".toUri()).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id).putExtra(EXTRA_DAY, day.toEpochDay()), flags)
+                .setData("punctum://step/$id/${day.toEpochDay()}".toUri()).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id).putExtra(EXTRA_DAY, day.toEpochDay()), flags)
             if (disc) {
                 val older = m.selected.minusDays(1)
-                control(R.id.step_prev_box, R.id.step_prev, geo.prev.takeIf { older >= m.today.minusDays(29) },
+                control(R.id.step_prev_box, R.id.step_prev, geo.prev.takeIf { older >= m.today.minusDays(WIDGET_HISTORY - 1L) },
                     select(older, 90), "Previous day, ${older.format(LONG_DATE)}, ${spokenCount(a?.countLabel(older) ?: "—")}.")
                 val newer = m.selected.plusDays(1)
                 control(R.id.step_next_box, R.id.step_next, geo.next.takeIf { m.selected < m.today },

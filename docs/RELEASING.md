@@ -22,7 +22,7 @@ The expected signer certificate is SHA-256 `1f0a5985e00dc908df214f7a94e37d5fb368
 
 ## Continuous integration
 
-`.github/workflows/build.yml` runs on every push and pull request.
+`.github/workflows/build.yml` runs on every branch push and pull request.
 
 1. **build**: unit tests, debug and release lint, release APK, package-identity check. No secrets.
 2. **emulator** (API 34 and API 37): boots an emulator and runs the instrumented suite through `tools/ci-emulator.sh`. The display is shrunk to 720 × 1600 at 280 dpi (the same layout, 2.25× fewer pixels) because the runner renders in software.
@@ -32,10 +32,10 @@ The signing secrets (`PUNCTUM_KEYSTORE_B64`, `PUNCTUM_KEYSTORE_PASSWORD`, `PUNCT
 
 ## Making a release
 
-1. Raise `versionName` and `versionCode` in `app/build.gradle` and add the entry to `CHANGELOG.md`.
+1. Set the public name and increment the Android code in `app/build.gradle`. Match the APK identity check in `.github/workflows/build.yml` and update `CHANGELOG.md`. The first stable build is 1.0.0 (18), following development build 2.5.0 (17). Only the code controls Android upgrade order.
 2. Merge to `main` through the required checks.
 3. Download `Punctum-signed-APK` from the `main` run.
 4. Verify: `apksigner verify --print-certs`, `zipalign -c -P 16 4`, the certificate hash above, and `aapt dump badging` for id, version and minSdk. Install it over the previous release on an emulator and confirm the data survives.
-5. Rename the signed APK, regenerate SHA256SUMS for that filename and publish against the verified main SHA. Download both assets into an empty directory, compare bytes and repeat step 4’s identity checks.
+5. Rename the signed APK, regenerate SHA256SUMS for that filename and publish against the verified main SHA. Keep the single local release copy in `release-output/`. Download both assets into an empty directory, compare bytes and repeat step 4’s identity checks.
 
 `gh release create vX.Y.Z Punctum-X.Y.Z.apk SHA256SUMS --target <verified-main-sha> --notes-file …`.

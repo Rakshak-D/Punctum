@@ -62,7 +62,7 @@ RemoteViews cannot draw custom shapes, fonts or transparency. The widget therefo
 
 ## App
 
-Compose, with no stock Material controls: buttons, switches and chips are built from the same punched-hole vocabulary, which keeps touch targets at 48 dp or more.
+Compose, with no stock Material controls: buttons, switches and chips are built from the same punched-hole vocabulary, with 48 dp targets for primary actions and separate accessibility actions for dense charts.
 
 The tape can show up to 180 days in sheets of 30, 60 or 90. Each sheet is anchored to today. A deep link starts a fresh reading, resetting the scroll position and interval filter.
 
@@ -79,21 +79,14 @@ A printer's proof of a day's work: one sheet, a punched focusing slot, an off-ce
 - **Two designs, two providers.** `PunctumWidget` (the tape, `TapeArt`) and `DiscWidget` (a subclass; the reel, `DiscArt`) are separate launcher entries, so each has its own picker preview and every placed widget keeps its own design, size and day. `PunctumWidget.designOf` reads the design from the provider that owns the id; everything else (sync, selection TTL, the midnight alarm, serialised rendering, palette tinting) is shared. Both renderers produce the same `Art` (paper/ink/accent masks) and `Geo`; the Disc reports `prev`/`next`/`home` rectangles that the three static `step_*` views in `widget_punctum.xml` are placed over, instead of the tape's 30 column targets. `ids()` covers both providers; the shared alarm is cancelled only when the last widget of either design goes.
 - **The dusk.** `ui/Desk.kt` (`Aurora`) is the field behind the paper: a pure function of position evaluated on a 36-column grid and stretched, so palette contrast can be asserted on a device without rendering (`AtmosphereDeviceTest`). `paperWithHoles` clears holes (`BlendMode.Clear`) so the field shows through, and rims them in ink. `ui/Status.kt` draws empty, offline, paused and first-sync states as feeding tape.
 - No score, achievement marks, shadows or extra gradients. Reduced motion (animator scale 0) is honoured; font scale is honoured up to 1.3× on the widget.
-- Considered and rejected: a contribution-grid clone (indistinguishable from GitHub's), ring charts (poor at 4 × 2), a card dashboard.
 
-## Performance
+## Input and rendering
 
-Measured on an Android 14 emulator (host GPU, 1080 × 2400, 60 Hz) with `adb shell dumpsys gfxinfo … framestats` (`tools/frame-stats.py scrub|scroll`), on the minified release build, scrubbing the tape across fixture data in four runs of 120 frames. These are emulator figures, not a phone's. Total frame time includes waiting for vsync, so it sits near 17 ms however cheap the frame is.
+`readChart` waits for a tap release or dominant horizontal movement beyond touch slop. Vertical gestures remain available to the lazy list. Scrubbing the tape previews the day in the drawing layer and commits once at release. Cancellation restores the previous date. Test actual movement with `ChartInputTest` and `AppFlowTest`.
 
-| Scrub, release build | 2.1.0 (3 repeats) | 2.2.0 (3 repeats) |
-|---|---|---|
-| Frame total p95 | 20.1 – 21.7 ms | 19.0 – 19.3 ms |
-| Main thread p95 / p99 | 4.4 – 4.8 / 11.0 – 16.4 ms | 3.9 – 4.4 / 8.1 – 13.7 ms |
-| Main thread max | 14.3 – 20.5 ms | 9.1 – 19.2 ms |
+Trail groups solved problems by topic once per filter and width. Each row is its own lazy item with a small paper layer. A sticky key reserves the same height before and after selection. The Disc groups minute positions whose rims would overlap into round-ended arcs, including across midnight. The daily count always comes from the underlying index.
 
-The gain is small. On a **debug** build the same gesture showed one ~40–60 ms main-thread frame per swipe, when the selected day settled and about fourteen commit rows were recomposed and measured. Release builds (R8, no debug composition checks) do not show it, so that number says more about debug builds than about the app. Draw caches are now stable across recompositions, which is what the small release-build gain comes from.
-
-Nothing here supports a claim of a constant 60 FPS, and nothing was measured on a phone. A frame-time test in the instrumented suite asserts that scrubbing costs no more than about twice scrolling the same screen, and it fails when no frames were captured instead of passing on nothing.
+For comparable timing, repeat `tools/frame-stats.py scrub` and `tools/frame-stats.py scroll` with the same device, build variant, animation scale and data. The instrumented suite records frame metrics separately and rejects an empty sample. Emulator measurements do not establish phone performance.
 
 ## Tests
 

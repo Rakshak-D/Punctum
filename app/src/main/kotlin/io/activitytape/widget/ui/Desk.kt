@@ -6,14 +6,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
-import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
-import kotlin.math.sqrt
 
 /**
  * The light behind the paper. Every punched hole in Punctum is a real hole, so what shows through it is the identity of the
@@ -120,10 +118,14 @@ object Aurora {
 fun Modifier.aurora(c: PunctumColors, scrimEnd: Float = Aurora.SCRIM_END, shift: () -> Float = { 0f }): Modifier = drawWithCache {
     val m = c.masthead
     val bmp = Aurora.render(c, size.width.roundToInt().coerceAtLeast(1), size.height.roundToInt().coerceAtLeast(1), m.scrim, scrimEnd)
-    val over = size.width * 0.16f
+    val width = size.width.roundToInt()
+    val extra = (width * 0.16f).roundToInt()
+    val destination = IntSize(width + extra, size.height.roundToInt())
     onDrawBehind {
-        translate(left = -over / 2f - shift() * over * 0.35f) {
-            drawImage(bmp, dstOffset = IntOffset.Zero, dstSize = IntSize((size.width + over).roundToInt(), size.height.roundToInt()), filterQuality = FilterQuality.High)
-        }
+        drawImage(bmp, dstOffset = IntOffset(fieldLeft(extra, shift()), 0), dstSize = destination, filterQuality = FilterQuality.High)
     }
 }
+
+// Round the overscan only once. Even an interrupted fling can never move more than the spare pixels.
+internal fun fieldLeft(extra: Int, page: Float): Int =
+    -(extra * (0.5f + page * 0.15f).coerceIn(0f, 1f)).roundToInt()

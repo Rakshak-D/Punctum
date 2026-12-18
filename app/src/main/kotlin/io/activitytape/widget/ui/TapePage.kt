@@ -121,6 +121,7 @@ fun TapePage(
                 val repos = remember(visible) { visible.map { it.shortRepo }.distinct() }
                 val more = if (activity.known(selected)) "" else "+"
                 Caps(when {
+                    track >= 0 && visible.isEmpty() && !activity.known(selected) -> "INTERVAL NOT VERIFIED"
                     track >= 0 -> "${"%02d–%02d".format(Locale.ENGLISH, track * 3, track * 3 + 3)} · ${visible.size}$more ${if (visible.size == 1) "COMMIT" else "COMMITS"}"
                     visible.isEmpty() -> ""
                     else -> repos.joinToString(" · ")
@@ -326,7 +327,8 @@ private fun DayReader(day: Day, track: Int, complete: Boolean, onPick: (Int) -> 
             for (i in 0 until TRACKS) {
                 val n = day.perTrack[i]
                 val ctr = Offset(w * (i + 0.5f), 30.dp.toPx())
-                if (n == 0) drawCircle(c.ink.copy(alpha = 0.16f), 1.6.dp.toPx(), ctr)
+                if (n == 0 && !complete) drawLine(c.soft, ctr - Offset(0f, 4.dp.toPx()), ctr + Offset(0f, 4.dp.toPx()), 1.dp.toPx())
+                else if (n == 0) drawCircle(c.ink.copy(alpha = 0.16f), 1.6.dp.toPx(), ctr)
                 else {
                     val k = ((cut.value * (TRACKS + 2) - i) / 2f).coerceIn(0f, 1f)
                     val r = holeRadius(22.dp.toPx(), n) * (if (k < 1f) 1.25f * k else 1f)

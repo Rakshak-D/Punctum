@@ -2,8 +2,6 @@ package io.activitytape.widget.ui
 
 import androidx.compose.animation.*
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -14,11 +12,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.unit.dp
@@ -75,8 +71,8 @@ fun ReposPage(activity: Activity?, hidden: Set<String>, onToggle: (String) -> Un
             val count = r.count.toString() + if (activity.covers(window)) "" else "+"
             val days = daily[r.repo] ?: IntArray(window)
             Column(Modifier.fillMaxWidth()) {
-                RepoHeader(r, count, expanded, window) { tick(); open = if (expanded) null else r.repo }
-                Strip(r, days, scale, activity.today)
+                RepoHeader(r, count, expanded) { tick(); open = if (expanded) null else r.repo }
+                Strip(r, days, scale, activity)
                 val reduce = LocalReduceMotion.current
                 AnimatedVisibility(expanded, enter = if (reduce) EnterTransition.None else expandVertically() + fadeIn(),
                     exit = if (reduce) ExitTransition.None else shrinkVertically() + fadeOut()) {
@@ -120,7 +116,7 @@ internal fun repoDays(a: Activity, window: Int, end: java.time.LocalDate = a.tod
 }
 
 @Composable
-private fun RepoHeader(r: RepoStat, count: String, expanded: Boolean, window: Int, onClick: () -> Unit) {
+private fun RepoHeader(r: RepoStat, count: String, expanded: Boolean, onClick: () -> Unit) {
     val c = LocalColors.current
     Box(Modifier.fillMaxWidth().pressable(role = androidx.compose.ui.semantics.Role.Button,
         label = "${r.short}, ${spokenCount(count)}, ${r.activeDays} active ${if (r.activeDays == 1) "day" else "days"}. ${if (expanded) "Hide commits" else "Show latest commits"}", onClick = onClick)) {
@@ -139,43 +135,54 @@ private fun RepoHeader(r: RepoStat, count: String, expanded: Boolean, window: In
 
 /** A repository's days as one row of holes, sized on a scale shared by every repository. Drag across it to read a day. */
 @Composable
-private fun Strip(r: RepoStat, days: IntArray, scale: Int, today: java.time.LocalDate) {
+private fun Strip(r: RepoStat, days: IntArray, scale: Int, activity: Activity) {
+    val today = activity.today
     val c = LocalColors.current
     val tick = rememberTick()
     var at by remember(r.repo, days.size) { mutableIntStateOf(-1) }
     val measurer = androidx.compose.ui.text.rememberTextMeasurer()
-    val note = if (at < 0) "" else "${today.minusDays((days.size - 1 - at).toLong()).format(DAY).uppercase()} · ${days[at]}"
-    Box(Modifier.fillMaxWidth().height(30.dp)
-        .semantics { contentDescription = "${r.short}: commits per day over ${days.size} days, ${days.sum()} in total" + if (at >= 0) ". ${note.replace("·", ",")}" else "" }
-        .pointerInput(days) {
+    val note = if (at < 0) "" else {
+        val date = today.minusDays((days.size - 1 - at).toLong())
+        val label = when {
+            activity.known(date) -> days[at].toString()
+            days[at] > 0 -> "${days[at]}+"
+            else -> "—"
+        }
+        "${date.format(DAY).uppercase()} · $label"
+    }
+    val labelHeight = with(androidx.compose.ui.platform.LocalDensity.current) { 16.sp.toDp() }
+    Box(Modifier.fillMaxWidth().height(32.dp + labelHeight)
+        .semantics {
+            contentDescription = "${r.short}: ${days.sum()} indexed commits over ${days.size} days"
+            stateDescription = note
+            customActions = listOf(
+                CustomAccessibilityAction("Previous day") { at = if (at <= 0) days.lastIndex else at - 1; true },
+                CustomAccessibilityAction("Next day") { at = (at + 1) % days.size; true },
+            )
+        }
+        .pointerInput(days, tick) {
             val ins = Inset.toPx()
-            fun idx(x: Float) = (((x - ins) / (size.width - 2 * ins)) * days.size).toInt().coerceIn(0, days.size - 1)
-            awaitEachGesture {
-                val down = awaitFirstDown(requireUnconsumed = false)
-                var i = idx(down.position.x); if (i != at) { at = i; tick() }
-                do {
-                    val ev = awaitPointerEvent(); val ch = ev.changes.firstOrNull() ?: break
-                    if (ch.isConsumed) break
-                    if (abs(ch.position.x - down.position.x) > viewConfiguration.touchSlop) ch.consume()
-                    i = idx(ch.position.x); if (i != at) { at = i; tick() }
-                } while (ch.pressed)
-                at = -1
+            readChart { position, _ ->
+                val i = (((position.x - ins) / (size.width - 2 * ins)) * days.size).toInt().coerceIn(0, days.lastIndex)
+                if (i != at) { at = i; tick() }
             }
         }) {
         PaperLayer(Modifier.matchParentSize(), build = {
             val ins = Inset.toPx(); val colW = (size.width - 2 * ins) / days.size; val u = min(colW, size.height * 0.5f)
             for (i in days.indices) {
-                val ctr = Offset(ins + colW * (i + 0.5f), size.height / 2)
+                val ctr = Offset(ins + colW * (i + 0.5f), 16.dp.toPx())
                 val n = days[i]
-                if (n > 0) punch(ctr, max(0.7.dp.toPx(), u * (0.16f + 0.34f * sqrt(n / scale.toFloat())) * if (colW > 8.dp.toPx()) 1.2f else 1.9f).coerceAtMost(size.height * 0.46f))
-                else drawCircle(c.ink.copy(alpha = 0.14f), 0.7.dp.toPx(), ctr)
+                if (n > 0) punch(ctr, u * (0.18f + 0.23f * sqrt(n / scale.toFloat())))
+                else if (activity.known(today.minusDays((days.lastIndex - i).toLong())))
+                    drawCircle(c.ink.copy(alpha = 0.18f), min(colW * 0.24f, 0.9.dp.toPx()), ctr)
+                else drawLine(c.soft, ctr - Offset(0f, 2.dp.toPx()), ctr + Offset(0f, 2.dp.toPx()), 1.dp.toPx())
             }
         }, overlay = {
             if (at >= 0) {
                 val ins = Inset.toPx(); val colW = (size.width - 2 * ins) / days.size; val x = ins + colW * (at + 0.5f)
-                with(Reader) { pawls(x, 2.dp.toPx(), size.height - 2.dp.toPx(), c.accent, 3.dp, 0.dp) }
+                with(Reader) { pawls(x, 2.dp.toPx(), 30.dp.toPx(), c.accent, 3.dp, 0.dp) }
                 val l = measurer.measure(note, Type.caps().copy(color = c.accent, fontSize = 9.sp))
-                drawText(l, topLeft = Offset((x - l.size.width / 2f).coerceIn(ins, size.width - ins - l.size.width), size.height / 2f - l.size.height / 2f))
+                drawText(l, topLeft = Offset((x - l.size.width / 2f).coerceIn(ins, max(ins, size.width - ins - l.size.width)), 32.dp.toPx()))
             }
         })
     }
@@ -187,7 +194,7 @@ private fun Fingerprint(r: RepoStat) {
     val c = LocalColors.current
     val peak = max(1, r.perTrack.max())
     val measurer = androidx.compose.ui.text.rememberTextMeasurer()
-    Box(Modifier.fillMaxWidth().height(58.dp).semantics { contentDescription = "Time of day for ${r.short}: ${r.perTrack.joinToString(", ")} commits per three-hour block" }) {
+    Box(Modifier.fillMaxWidth().height(42.dp + with(androidx.compose.ui.platform.LocalDensity.current) { 14.sp.toDp() }).semantics { contentDescription = "Time of day for ${r.short}: ${r.perTrack.joinToString(", ")} commits per three-hour block" }) {
         PaperLayer(Modifier.matchParentSize(), build = {
             val ins = Inset.toPx(); val colW = (size.width - 2 * ins) / TRACKS; val area = 38.dp.toPx(); val unit = min(colW, area)
             val st = Type.caps().copy(color = c.soft, fontSize = 8.5.sp)

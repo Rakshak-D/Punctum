@@ -98,7 +98,6 @@ class Activity(val snapshot: Snapshot, val today: LocalDate) {
 
     /** Counts for the [n] days ending at [end], oldest first. */
     fun counts(n: Int, end: LocalDate = today): IntArray = IntArray(n) { i -> count(end.minusDays((n - 1 - i).toLong())) }
-    fun masks(n: Int, end: LocalDate = today): IntArray = IntArray(n) { i -> day(end.minusDays((n - 1 - i).toLong())).mask }
     fun sum(n: Int, end: LocalDate = today): Int = counts(n, end).sum()
     fun activeDays(n: Int, end: LocalDate = today): Int = counts(n, end).count { it > 0 }
     val total: Int by lazy { days.values.sumOf { it.count } }
@@ -230,7 +229,6 @@ class LearningStats(val learning: Learning, val today: LocalDate) {
     val items = learning.items.sortedByDescending { it.solvedMs }
     val total = items.size
     val byKind: Map<String, Int> = items.groupingBy { it.kind }.eachCount().toSortedMap()
-    val byDifficulty: Map<String, Int> = items.groupingBy { it.difficulty }.eachCount()
     val byCategory: List<Pair<String, Int>> = items.groupingBy { it.category }.eachCount().toList().sortedWith(compareByDescending<Pair<String, Int>> { it.second }.thenBy { it.first })
     private val perDay: Map<LocalDate, Int> = items.groupingBy { Ist.day(it.solvedMs) }.eachCount()
     fun solvedOn(d: LocalDate) = perDay[d] ?: 0
