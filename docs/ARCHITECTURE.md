@@ -83,7 +83,7 @@ Compose foundation only, with no Material controls. Three pages share one `Dial`
 
 The disc follows `MusicBox.position()`, the frames the track has actually played, not a clock of its own, so sight and sound stay together. When sound is off or the phone is silent the same score drives the disc and the haptics alone.
 
-For comparable frame timing, repeat `tools/frame-stats.py turn` and `tools/frame-stats.py scroll` with the same device, build variant, animation scale and data. The instrumented suite records frame metrics separately and rejects an empty sample. Emulator measurements do not establish phone performance.
+For comparable frame timing, repeat `tools/frame-stats.py turn` and `tools/frame-stats.py scroll` with the same device, build variant, animation scale and data. The instrumented suite compares turning with scrolling in two ways: the time spent on the app's own thread, and whole frames with both drawing on every refresh. It rejects an empty sample. Compare whole frames only at one pace: an emulator that renders in software queues them as soon as anything draws on every refresh. Emulator measurements do not establish phone performance.
 
 ## Tests
 

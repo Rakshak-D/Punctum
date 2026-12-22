@@ -169,7 +169,9 @@ class AppFlowTest {
      */
     private class Frames(val ms: List<Double>, val ui: List<Double> = emptyList()) {
         private fun pct(v: List<Double>, p: Double) = if (v.isEmpty()) -1.0 else v.sorted()[((v.size - 1) * p).toInt()]
+        operator fun plus(o: Frames) = Frames(ms + o.ms, ui + o.ui)
         val total get() = ms.size
+        val own50 get() = pct(ui, 0.5)
         val p50 get() = pct(ms, 0.5)
         val p90 get() = pct(ms, 0.9)
         val p95 get() = pct(ms, 0.95)
@@ -209,24 +211,50 @@ class AppFlowTest {
         return Frames(ArrayList(ms), ArrayList(ui))
     }
 
+    /** Keeps the window drawing on every refresh while [block] runs, with the smallest thing that can change. */
+    private fun everyRefresh(block: () -> Unit) {
+        val inst = InstrumentationRegistry.getInstrumentation(); var dot: android.view.View? = null
+        inst.runOnMainSync {
+            val activity = androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry.getInstance()
+                .getActivitiesInStage(androidx.test.runner.lifecycle.Stage.RESUMED).first()
+            dot = object : android.view.View(activity) {
+                private var on = false
+                override fun onDraw(canvas: android.graphics.Canvas) { on = !on; canvas.drawColor(if (on) android.graphics.Color.WHITE else android.graphics.Color.BLACK); postInvalidateOnAnimation() }
+            }
+            activity.addContentView(dot, android.view.ViewGroup.LayoutParams(4, 4))
+        }
+        try { block() } finally { inst.runOnMainSync { (dot?.parent as? android.view.ViewGroup)?.removeView(dot) } }
+    }
+
     /**
-     * Turning the disc must cost about the same as scrolling the same screen. Absolute numbers depend on the device (the
-     * emulator renders on a host GPU or in software), so the assertion is relative: turning p50 <= 2x scrolling p50 + 8 ms.
+     * Turning the disc must cost about the same as scrolling the same screen. Absolute numbers depend on the device, so both checks are relative.
+     *
+     * The app's own thread is timed as it is: turning p50 <= 2x scrolling p50 + 8 ms.
+     *
+     * Whole frames are timed with both drawing on every refresh: turning p90 <= 1.3x scrolling p90 + 4 ms. The rings of struck holes
+     * draw on every refresh and a scroll here only on every second one. An emulator that renders in software queues frames at the
+     * faster pace whatever is in them (on CI a blinking dot on a still page took 86 ms a frame), so at different paces the comparison
+     * says more about the emulator than about the disc.
      */
     @Test fun turningCostsAboutAsMuchAsScrolling() {
         val b = stable(disc)!!.visibleBounds; val y = b.top + b.height() / 5; val x0 = b.centerX() - b.width() / 4; val x1 = b.centerX() + b.width() / 4
         val w = device.displayWidth; val h = device.displayHeight
+        fun turns(pairs: Int) = repeat(pairs) { device.swipe(x0, y, x1, y, 90); device.swipe(x1, y, x0, y, 90) }
+        fun scrolls(pairs: Int) = repeat(pairs) { device.swipe(w / 2, (h * 0.8).toInt(), w / 2, (h * 0.35).toInt(), 40); device.swipe(w / 2, (h * 0.35).toInt(), w / 2, (h * 0.8).toInt(), 40) }
         // warm up so first-use costs (glyph caches, JIT) are not counted
-        device.swipe(x0, y, x1, y, 30); device.swipe(x1, y, x0, y, 30)
-        fun turns() = measure { repeat(6) { i -> if (i % 2 == 0) device.swipe(x0, y, x1, y, 90) else device.swipe(x1, y, x0, y, 90) } }
-        var turn = turns()
-        if (turn.total == 0) { Thread.sleep(1500); turn = turns() } // a cold window can miss its first frames; a second honest attempt, never a pass on zero frames
-        val scroll = measure { repeat(3) { device.swipe(w / 2, (h * 0.8).toInt(), w / 2, (h * 0.35).toInt(), 40); device.swipe(w / 2, (h * 0.35).toInt(), w / 2, (h * 0.8).toInt(), 40) } }
-        val line = "turn: $turn | scroll: $scroll"
+        turns(1); scrolls(1)
+        var turn = measure { turns(2) }
+        if (turn.total == 0) { Thread.sleep(1500); turn = measure { turns(2) } } // a cold window can miss its first frames; a second honest attempt, never a pass on zero frames
+        val scroll = measure { scrolls(2) }
+        // Taken in turns, so that a runner that slows down slows both.
+        var evenTurn = Frames(emptyList()); var evenScroll = Frames(emptyList())
+        repeat(2) { evenScroll += measure { everyRefresh { scrolls(1) } }; evenTurn += measure { everyRefresh { turns(1) } } }
+        val line = "turn: $turn | scroll: $scroll | at an even pace, turn: $evenTurn | scroll: $evenScroll"
         File(ctx.getExternalFilesDir(null), "shots").apply { mkdirs() }.resolve("turn_perf.txt").writeText(line)
         println("TURN_PERF $line")
-        assertTrue("no frames captured while turning ($line; screenOn=${device.isScreenOn})", turn.total >= 15)
-        assertTrue("no scroll frames ($line)", scroll.total > 0)
-        assertTrue("turning is much more expensive than scrolling: $line", turn.p50 <= scroll.p50 * 2 + 8)
+        assertTrue("no frames captured while turning ($line; screenOn=${device.isScreenOn})", turn.total >= 15 && evenTurn.total >= 15)
+        assertTrue("no scroll frames ($line)", scroll.total > 0 && evenScroll.total > 0)
+        assertTrue("the app works much harder to turn than to scroll: $line", turn.own50 <= scroll.own50 * 2 + 8)
+        assertTrue("turning is much more expensive to draw than scrolling: $line", evenTurn.p90 <= evenScroll.p90 * 1.3 + 4)
     }
 }
