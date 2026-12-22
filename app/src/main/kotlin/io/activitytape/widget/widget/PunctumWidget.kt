@@ -26,8 +26,8 @@ import java.util.Locale
  * The Punctum home-screen widget.
  *
  * Platform limits that shaped it: RemoteViews cannot run custom drawing, animation or horizontal gestures, so the
- * artwork is rendered to bitmaps (paper/ink/accent masks that the launcher tints, which keeps light/dark and
- * wallpaper colour live), the tape columns are the controls, and the only scrolling is a native collection.
+ * artwork is rendered to bitmaps (one alpha mask per ink, which the launcher tints, so light/dark and wallpaper colour
+ * stay live), the tape's columns and the disc's corners are the controls, and the only scrolling is a native collection.
  */
 open class PunctumWidget : AppWidgetProvider() {
 
@@ -118,7 +118,7 @@ open class PunctumWidget : AppWidgetProvider() {
                 android.util.Log.e("PunctumWidget", "Could not redraw widget $id", e)
                 try {
                     val rv = RemoteViews(c.packageName, R.layout.widget_retry)
-                    rv.setInt(R.id.retry, "setBackgroundColor", c.getColor(R.color.pt_paper))
+                    WidgetColours(c, Ist.today().monthValue).apply { background(rv, R.id.retry, Role.SHEET); text(rv, R.id.retry, Role.INK) }
                     rv.setOnClickPendingIntent(R.id.retry, PendingIntent.getActivity(c, id,
                         Intent(c, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE))
                     AppWidgetManager.getInstance(c).updateAppWidget(id, rv)
@@ -141,7 +141,7 @@ open class PunctumWidget : AppWidgetProvider() {
             val today = Ist.today(nowMs)
             val activity = snap?.let { app.repository.indexed(it, app.settings.hiddenRepos, today) }
             return WidgetModel(activity, selectedDay(c, id, today, nowMs), nowMs < app.settings.syncingUntil, app.settings.lastError, snap?.fetchedMs ?: 0L, nowMs,
-                needsAccount = app.settings.login.isEmpty())
+                needsAccount = app.settings.login.isEmpty(), points = app.pointStore.read(app.settings.login))
         }
 
         private fun newDayIntent(c: Context) =
@@ -182,11 +182,11 @@ open class PunctumWidget : AppWidgetProvider() {
             val sizes = if (Build.VERSION.SDK_INT >= 31) sizesFor(opts) else orientationSizes(opts).toList()
             // Android rejects an update whose bitmaps exceed about 1.5 screens of 32-bit pixels. Several very large sizes at once
             // (a foldable, say) can still reach that, so draw those at a lower resolution rather than crash.
-            // Three ALPHA_8 planes per size. Avoid allocating a rejected set before the first binder call.
+            // One byte a pixel for each plane, and at most five planes. Avoid allocating a rejected set before the first binder call.
             val dm = c.resources.displayMetrics
             val pixels = sizes.sumOf { it.width.toDouble() * it.height } * dm.density * dm.density
             val ceiling = dm.widthPixels.toDouble() * dm.heightPixels * 6
-            val initial = kotlin.math.sqrt(ceiling / (3 * pixels)).toFloat().coerceAtMost(1f)
+            val initial = kotlin.math.sqrt(ceiling / (Layer.entries.size * pixels)).toFloat().coerceAtMost(1f)
             for (factor in RENDER_SCALES) {
                 val scale = initial * factor
                 try {
@@ -241,17 +241,27 @@ open class PunctumWidget : AppWidgetProvider() {
             return all.ifEmpty { listOf(portrait) }.sortedBy { it.width * it.height }.let { if (it.size <= 3) it else listOf(it.first(), it[it.size / 2], it.last()) }
         }
 
+        /** The picture alone. The app shows the same one when it offers the widget. */
+        fun draw(c: Context, wDp: Float, hDp: Float, m: WidgetModel, design: Design, scale: Float = 1f): Art {
+            val density = c.resources.displayMetrics.density * scale; val fonts = c.resources.configuration.fontScale; val kind = Kind.of(wDp, hDp)
+            return if (design == Design.DISC) DiscArt(c, density, fonts).render(kind, wDp, hDp, m) else TapeArt(c, density, fonts).render(kind, wDp, hDp, m)
+        }
+
         fun build(c: Context, id: Int, wDp: Float, hDp: Float, m: WidgetModel, scale: Float = 1f, design: Design = Design.TAPE): RemoteViews {
-            val density = c.resources.displayMetrics.density * scale
             val kind = Kind.of(wDp, hDp)
-            val art = if (design == Design.DISC) DiscArt(c, density, c.resources.configuration.fontScale).render(kind, wDp, hDp, m)
-            else TapeArt(c, density, c.resources.configuration.fontScale).render(kind, wDp, hDp, m)
+            val art = draw(c, wDp, hDp, m, design, scale)
             val geo = art.geo
             val rv = RemoteViews(c.packageName, R.layout.widget_punctum)
-            rv.setImageViewBitmap(R.id.layer_paper, art.paper)
-            rv.setImageViewBitmap(R.id.layer_ink, art.ink)
-            rv.setImageViewBitmap(R.id.layer_accent, art.accent)
-            applyPalette(c, rv)
+            val colours = WidgetColours(c, m.selected.monthValue)
+            for (layer in Layer.entries) {
+                val plane = art.layers[layer]
+                rv.setViewVisibility(layer.view, if (plane == null) View.GONE else View.VISIBLE)
+                if (plane != null) rv.setImageViewBitmap(layer.view, plane)
+                // A launcher can reuse the same views after the paper or the appearance changes, so every colour is set every time.
+                colours.filter(rv, layer.view, layer.role)
+            }
+            colours.text(rv, R.id.list_empty, Role.INK)
+            colours.spinner(rv, R.id.sync_spin, if (kind == Kind.SMALL && design == Design.DISC) Role.LIT else Role.INK)
 
             // The geometry is in bitmap pixels; view padding is in screen pixels.
             fun screenPx(v: Float) = kotlin.math.round(v / scale).toInt().coerceAtLeast(0)
@@ -263,11 +273,17 @@ open class PunctumWidget : AppWidgetProvider() {
 
             // Hero: the big number opens the app on the selected day.
             place(R.id.hero_box, geo.hero)
-            rv.setOnClickPendingIntent(R.id.hero_hit, PendingIntent.getActivity(c, id * 10 + 1,
-                Intent(c, MainActivity::class.java).setAction(Intent.ACTION_VIEW).setData("punctum://day/${m.selected}".toUri()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP), flags))
+            val open = PendingIntent.getActivity(c, id * 10 + 1,
+                Intent(c, MainActivity::class.java).setAction(Intent.ACTION_VIEW).setData("punctum://day/${m.selected}".toUri()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP), flags)
+            rv.setOnClickPendingIntent(R.id.hero_hit, open)
             val n = a?.countLabel(m.selected) ?: "—"
             rv.setContentDescription(R.id.hero_hit, if (a == null) "Punctum. No data yet. Opens the app." else
-                "${m.selected.format(LONG_DATE)}: ${spokenCount(n)}. Opens Punctum.")
+                "${m.selected.format(LONG_DATE)}: ${spokenCount(n)}.${m.point?.let { " The point: ${it.message}." }.orEmpty()} Opens Punctum.")
+            rv.setViewVisibility(R.id.voice_box, if (geo.voice == null) View.GONE else View.VISIBLE)
+            geo.voice?.let {
+                place(R.id.voice_box, it); rv.setOnClickPendingIntent(R.id.voice_hit, open)
+                rv.setContentDescription(R.id.voice_hit, m.point?.let { p -> "The point of the day: ${p.message}." } ?: if (m.count > 0) "What was the point of the day? Opens Punctum." else "Opens Punctum.")
+            }
 
             // Sync control.
             if (geo.sync != null) {
@@ -280,16 +296,17 @@ open class PunctumWidget : AppWidgetProvider() {
                     Intent(c, PunctumWidget::class.java).setAction(ACTION_SYNC).setData("punctum://sync/$id".toUri()), flags))
                 rv.setContentDescription(R.id.sync_hit, when {
                     m.needsAccount -> "No GitHub account chosen yet. Opens Punctum to set one up."
-                    m.loading -> "Syncing with GitHub"
-                    m.error.isNotEmpty() -> "Last sync failed: ${m.error}. Tap to retry."
-                    m.fetchedMs == 0L -> "Not synced yet. Tap to load."
-                    m.activity?.snapshot?.partial == true -> "Incomplete history. Tap to refresh."
-                    else -> "Last synced ${TIME.format(java.time.Instant.ofEpochMilli(m.fetchedMs))} IST. Tap to refresh."
+                    m.loading -> "Reading GitHub"
+                    m.error.isNotEmpty() -> "The last reading failed: ${m.error}. Tap to try again."
+                    m.fetchedMs == 0L -> "Not read yet. Tap to load."
+                    m.activity?.snapshot?.partial == true -> "Some days are incomplete. Tap to read again."
+                    else -> "Last read ${TIME.format(java.time.Instant.ofEpochMilli(m.fetchedMs))} IST. Tap to read again."
                 })
-                rv.setViewVisibility(R.id.sync_spin, if (m.loading) View.VISIBLE else View.GONE)
             } else rv.setViewVisibility(R.id.sync_box, View.GONE)
+            rv.setViewVisibility(R.id.spin_box, if (m.loading && geo.spin != null) View.VISIBLE else View.GONE)
+            geo.spin?.let { place(R.id.spin_box, it) }
 
-            // The Disc has no columns to touch: three controls step back, step forward and return to today.
+            // The Disc has no columns to touch: its controls step back, step forward and return to today.
             val disc = geo.design == Design.DISC
             fun control(box: Int, hit: Int, r: android.graphics.RectF?, intent: PendingIntent, description: String) {
                 if (r == null) { rv.setViewVisibility(box, View.GONE); return }
@@ -300,10 +317,10 @@ open class PunctumWidget : AppWidgetProvider() {
                 .setData("punctum://step/$id/${day.toEpochDay()}".toUri()).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id).putExtra(EXTRA_DAY, day.toEpochDay()), flags)
             if (disc) {
                 val older = m.selected.minusDays(1)
-                control(R.id.step_prev_box, R.id.step_prev, geo.prev.takeIf { older >= m.today.minusDays(WIDGET_HISTORY - 1L) },
+                control(R.id.step_prev_box, R.id.step_prev, geo.prev,
                     select(older, 90), "Previous day, ${older.format(LONG_DATE)}, ${spokenCount(a?.countLabel(older) ?: "—")}.")
                 val newer = m.selected.plusDays(1)
-                control(R.id.step_next_box, R.id.step_next, geo.next.takeIf { m.selected < m.today },
+                control(R.id.step_next_box, R.id.step_next, geo.next,
                     select(newer, 91), "Next day, ${newer.format(LONG_DATE)}, ${spokenCount(a?.countLabel(newer) ?: "—")}.")
                 control(R.id.step_home_box, R.id.step_home, geo.home, select(m.today, 92), "Back to today, ${spokenCount(a?.countLabel(m.today) ?: "—")}.")
             } else for (b in intArrayOf(R.id.step_prev_box, R.id.step_next_box, R.id.step_home_box)) rv.setViewVisibility(b, View.GONE)
@@ -330,14 +347,14 @@ open class PunctumWidget : AppWidgetProvider() {
                 place(R.id.list_box, geo.list)
                 val shown = listFor(a, m.selected)
                 val commits = shown.commits
-                rv.setTextViewText(R.id.list_empty, if (m.needsAccount) "Open Punctum to choose an account." else if (a == null) "Waiting for the first sync." else if (!a.known(m.selected)) "Day not fully indexed." else if (m.isToday) "Nothing punched yet today." else "A quiet day.")
+                rv.setTextViewText(R.id.list_empty, if (m.needsAccount) "Open Punctum to choose an account." else if (a == null) "Waiting for the first reading." else if (!a.known(m.selected)) "This day has not been read yet." else if (m.isToday) "Nothing yet today." else "A rest.")
                 rv.setEmptyView(R.id.list, R.id.list_empty)
                 rv.setPendingIntentTemplate(R.id.list, PendingIntent.getActivity(c, id * 10 + 3,
                     Intent(c, OpenLinkActivity::class.java), PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0)))
                 if (Build.VERSION.SDK_INT >= 31) {
                     val b = RemoteViews.RemoteCollectionItems.Builder().setHasStableIds(true).setViewTypeCount(1)
-                    commits.take(MAX_ROWS).forEach { b.addItem(it.epochMs xor it.key.hashCode().toLong(), CommitRows.row(c, it, if (shown.earlier) whenLabel(it.day, a!!.today) else "")) }
-                    if (commits.size > MAX_ROWS) b.addItem(Long.MIN_VALUE, CommitRows.more(c, commits.size - MAX_ROWS, m.selected))
+                    commits.take(MAX_ROWS).forEach { b.addItem(it.epochMs xor it.key.hashCode().toLong(), CommitRows.row(c, colours, it, if (shown.earlier) whenLabel(it.day, a!!.today) else "", marked = m.point?.key == it.key)) }
+                    if (commits.size > MAX_ROWS) b.addItem(Long.MIN_VALUE, CommitRows.more(c, colours, commits.size - MAX_ROWS, m.selected))
                     rv.setRemoteAdapter(R.id.list, b.build())
                 } else {
                     @Suppress("DEPRECATION")
@@ -360,15 +377,5 @@ open class PunctumWidget : AppWidgetProvider() {
             R.id.hit_0, R.id.hit_1, R.id.hit_2, R.id.hit_3, R.id.hit_4, R.id.hit_5, R.id.hit_6, R.id.hit_7, R.id.hit_8, R.id.hit_9,
             R.id.hit_10, R.id.hit_11, R.id.hit_12, R.id.hit_13, R.id.hit_14, R.id.hit_15, R.id.hit_16, R.id.hit_17, R.id.hit_18, R.id.hit_19,
             R.id.hit_20, R.id.hit_21, R.id.hit_22, R.id.hit_23, R.id.hit_24, R.id.hit_25, R.id.hit_26, R.id.hit_27, R.id.hit_28, R.id.hit_29)
-
-        /** Reapply all colours. A launcher can reuse the same views after a palette or appearance change. */
-        fun applyPalette(c: Context, rv: RemoteViews) {
-            WidgetColours.filter(c, rv, R.id.layer_paper, Role.PAPER)
-            WidgetColours.filter(c, rv, R.id.layer_ink, Role.INK)
-            WidgetColours.filter(c, rv, R.id.layer_accent, Role.ACCENT)
-            // Shown on the paper when a tall widget has nothing to list, so it takes the ink's tone.
-            WidgetColours.text(c, rv, R.id.list_empty, Role.SOFT)
-            WidgetColours.spinner(c, rv, R.id.sync_spin)
-        }
     }
 }

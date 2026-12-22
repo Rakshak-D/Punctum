@@ -12,7 +12,10 @@ import android.widget.ListView
 import android.widget.RemoteViews
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.core.net.toUri
+import io.activitytape.widget.art.Stocks
 import io.activitytape.widget.domain.*
+import io.activitytape.widget.domain.Point
 import io.activitytape.widget.widget.*
 import org.junit.Assert.*
 import org.junit.Before
@@ -115,6 +118,13 @@ class WidgetRenderTest {
             shoot("disc_wide_$tag", 320f, 140f, night, design = disc)
             shoot("disc_tall_$tag", 320f, 300f, night, design = disc)
             shoot("disc_squat_$tag", 110f, 110f, night, design = disc)
+            // The same day once its point has been found.
+            val open = PunctumWidget.model(target, 1); val chosen = open.activity!!.day(today).commits[4]
+            val answered = WidgetModel(open.activity, today, false, "", open.fetchedMs, open.nowMs, points = mapOf(today to Point.of(chosen)))
+            shoot("disc_answered_small_$tag", 150f, 150f, night, answered, disc)
+            shoot("disc_answered_wide_$tag", 320f, 140f, night, answered, disc)
+            shoot("disc_answered_tall_$tag", 320f, 300f, night, answered, disc)
+            shoot("widget_answered_wide_$tag", 320f, 140f, night, answered)
             // Reading an earlier day: today's count stays in sight on both designs.
             val base = PunctumWidget.model(target, 1)
             val earlier = WidgetModel(base.activity, today.minusDays(3), false, "", base.fetchedMs, base.nowMs)
@@ -133,30 +143,44 @@ class WidgetRenderTest {
             val freshArt = TapeArt(target, target.resources.displayMetrics.density, 1f).render(Kind.of(size.first, size.second), size.first, size.second, fresh)
             val oldArt = TapeArt(target, target.resources.displayMetrics.density, 1f).render(Kind.of(size.first, size.second), size.first, size.second, old)
             shoot("widget_stale_$name", size.first, size.second, false, old)
-            assertFalse("$name: an old sync does not look like a fresh one", oldArt.ink.sameAs(freshArt.ink))
+            assertFalse("$name: an old sync does not look like a fresh one", oldArt.layers.getValue(Layer.INK).sameAs(freshArt.layers.getValue(Layer.INK)))
         }
     }
 
-    @Test fun everyPaletteRenders() {
-        for (p in Palettes.ALL.map { it.id }) { app.settings.palette = p; shoot("palette_${p}_light", 320f, 140f, false); shoot("palette_${p}_dark", 320f, 140f, true) }
-        app.settings.palette = "wallpaper"
+    @Test fun everyPaperRenders() {
+        for (p in Stocks.ALL.map { it.id }) for (night in listOf(false, true)) {
+            app.settings.stock = p
+            shoot("paper_${p}_${if (night) "night" else "day"}", 320f, 140f, night); shoot("paper_disc_${p}_${if (night) "night" else "day"}", 150f, 150f, night, design = Design.DISC)
+        }
+    }
+
+    /** Before anyone chooses, the widget wears the paper of the month it is showing. */
+    @Test fun theMonthlyPaperFollowsTheDayBeingRead() {
+        app.settings.stock = Stocks.MONTHLY; app.settings.theme = "light"
+        val ctx = configured(false); val a = Activity(app.repository.current()!!, today)
+        for (day in listOf(today, today.withDayOfMonth(1).minusDays(1))) inst.runOnMainSync {
+            val root = roundTrip(PunctumWidget.build(ctx, 1, 320f, 300f, WidgetModel(a, day, false, "", 1L, 1L))).apply(ctx, FrameLayout(ctx))
+            assertEquals("$day", Stocks.of(day.monthValue).paper, tint(root))
+        }
+    }
+
+    private fun tint(root: View, layer: Int = R.id.layer_paper): Int {
+        val pixel = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+        Canvas(pixel).drawPaint(Paint().apply { color = Color.WHITE; colorFilter = root.findViewById<android.widget.ImageView>(layer).colorFilter })
+        return pixel.getPixel(0, 0)
     }
 
     /** The reported bug: Light in the app left the widget dark whenever the phone itself was in dark mode. */
     @Test fun appearanceChoiceDecidesTheWidgetNotTheLauncher() {
         val cases = listOf(Triple("light", true, false), Triple("dark", false, true), Triple("system", true, true), Triple("system", false, false))
-        for (palette in listOf("ember", "signal", Palettes.WALLPAPER)) for ((mode, launcherIsDark, expectDark) in cases) {
-            app.settings.palette = palette; app.settings.theme = mode
+        for (stock in listOf("marigold", "parijat", Stocks.WALLPAPER)) for ((mode, launcherIsDark, expectDark) in cases) {
+            app.settings.stock = stock; app.settings.theme = mode
             val ctx = configured(launcherIsDark)
             inst.runOnMainSync {
                 val root = roundTrip(PunctumWidget.build(ctx, 1, 320f, 300f, PunctumWidget.model(ctx, 1))).apply(ctx, FrameLayout(ctx))
-                val paper = root.findViewById<android.widget.ImageView>(R.id.layer_paper)
-                val pixel = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
-                Canvas(pixel).drawPaint(Paint().apply { color = Color.WHITE; colorFilter = paper.colorFilter })
-                assertEquals("$palette, app=$mode, launcher=${if (launcherIsDark) "dark" else "light"}", expectDark, Color.luminance(pixel.getPixel(0, 0)) < 0.5f)
+                assertEquals("$stock, app=$mode, launcher=${if (launcherIsDark) "dark" else "light"}", expectDark, Color.luminance(tint(root)) < 0.15f)
             }
         }
-        app.settings.palette = Palettes.WALLPAPER
     }
 
     @Test fun wallpaperReplacesFixedColoursOnReusedViews() {
@@ -164,22 +188,17 @@ class WidgetRenderTest {
         val commit = app.repository.current()!!.commits.first()
         inst.runOnMainSync {
             fun widget() = roundTrip(PunctumWidget.build(ctx, 1, 320f, 300f, PunctumWidget.model(ctx, 1)))
-            app.settings.palette = "moss"
-            val parent = FrameLayout(ctx)
-            val root = widget().apply(ctx, parent)
-            val row = roundTrip(CommitRows.row(ctx, commit)).apply(ctx, parent)
-            val repo = row.findViewById<android.widget.TextView>(R.id.row_repo)
-            assertEquals(Palettes.MOSS.light.accent, repo.currentTextColor)
-            app.settings.palette = Palettes.WALLPAPER
-            widget().reapply(ctx, root)
-            roundTrip(CommitRows.row(ctx, commit)).reapply(ctx, row)
+            fun row() = roundTrip(CommitRows.row(ctx, WidgetColours(ctx, today.monthValue), commit, marked = true))
+            app.settings.stock = "neem"
+            val parent = FrameLayout(ctx); val root = widget().apply(ctx, parent); val line = row().apply(ctx, parent)
+            val words = line.findViewById<android.widget.TextView>(R.id.row_msg); val neem = Stocks.fixed("neem")!!
+            assertEquals(neem.ink, words.currentTextColor); assertEquals(neem.spot, tint(line, R.id.row_spot)); assertEquals(neem.paper, tint(root))
+            app.settings.stock = Stocks.WALLPAPER
+            widget().reapply(ctx, root); row().reapply(ctx, line)
             if (android.os.Build.VERSION.SDK_INT >= 31) {
-                val paper = root.findViewById<android.widget.ImageView>(R.id.layer_paper)
-                val pixel = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
-                Canvas(pixel).drawPaint(Paint().apply { color = Color.WHITE; colorFilter = paper.colorFilter })
-                assertEquals(ctx.getColor(R.color.pt_paper), pixel.getPixel(0, 0))
-                assertEquals(ctx.getColor(R.color.pt_accent), repo.currentTextColor)
-            } else assertEquals(Palettes.EMBER.light.accent, repo.currentTextColor)
+                assertEquals(ctx.getColor(R.color.pt_sheet), tint(root))
+                assertEquals(ctx.getColor(R.color.pt_ink), words.currentTextColor); assertEquals(ctx.getColor(R.color.pt_spot), tint(line, R.id.row_spot))
+            } else assertEquals(Stocks.of(today.monthValue).ink, words.currentTextColor)
         }
     }
 
@@ -225,11 +244,12 @@ class WidgetRenderTest {
                 assertEquals(37, adapter.count)
                 val last = adapter.getView(36, first, list)
                 assertTrue(last.findViewById<android.widget.TextView>(R.id.row_msg).text.isNotEmpty())
-                roundTrip(CommitRows.more(app, 7, today)).reapply(app, last)
+                roundTrip(CommitRows.more(app, WidgetColours(app, today.monthValue), 7, today)).reapply(app, last)
                 last
             }
-            assertEquals("", row.findViewById<android.widget.TextView>(R.id.row_time).text.toString())
-            assertEquals("7 more · open Punctum", row.findViewById<View>(R.id.row).contentDescription.toString())
+            assertEquals("no old time or repository", View.GONE, row.findViewById<View>(R.id.row_meta).visibility)
+            assertEquals("and nothing to mark", View.GONE, row.findViewById<View>(R.id.row_point).visibility)
+            assertEquals("7 more in Punctum", row.findViewById<View>(R.id.row_text).contentDescription.toString())
         }
     }
 
@@ -272,15 +292,16 @@ class WidgetRenderTest {
             val list = collection(host)
             assertTrue("the list is not empty on a quiet day", list.adapter.count > 0)
             val first = list.adapter.getView(0, null, list)
-            val label = first.findViewById<android.widget.TextView>(R.id.row_time).text.toString()
-            assertTrue("rows say which day they are from, got \"$label\"", label == "YDAY" || label.matches(Regex("[A-Z]{3} \\d{1,2}|\\d{1,2} [A-Z]{3}")))
-            assertTrue("the spoken label names the day", first.findViewById<View>(R.id.row).contentDescription.contains(","))
+            val label = first.findViewById<android.widget.TextView>(R.id.row_meta).text.toString()
+            assertTrue("rows say which day they are from, got \"$label\"", label.matches(Regex("(Yesterday|[A-Z][a-z]{2} \\d{1,2}|\\d{1,2} [A-Z][a-z]{2}), \\d\\d:\\d\\d .*")))
+            assertTrue("the spoken label names the day", first.findViewById<View>(R.id.row_text).contentDescription.contains(today.minusDays(1).dayOfWeek.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.ENGLISH)))
+            assertEquals("an earlier day cannot be marked from today", View.GONE, first.findViewById<View>(R.id.row_point).visibility)
         }
     }
 
     /**
-     * The selection is a column being read: its holes fill with the accent and two pawls close on it. That has to be visible for
-     * every kind of day (today, a quiet day, a busy day, the oldest column) and at every size, and nowhere else on the tape.
+     * The selection is a column being read: its holes are filled with ink and two pawls close on it. That has to be visible for
+     * every kind of day (today, a quiet day, a busy day) and at every size, and nowhere else on the tape.
      */
     @Test fun theSelectedColumnIsReadOnEveryKindOfDay() {
         val a = Activity(app.repository.current()!!, today)
@@ -294,19 +315,35 @@ class WidgetRenderTest {
                 val quiet = act === aQuietToday
                 val m = WidgetModel(act, selected, false, "", System.currentTimeMillis(), System.currentTimeMillis())
                 val art = TapeArt(target, density, 1f).render(kind, size.first, size.second, m)
+                val ink = art.layers.getValue(Layer.INK); val sheet = art.layers.getValue(Layer.SHEET)
                 val g = art.geo; val col = g.days.indexOf(selected); val other = if (col == 0) 1 else 0
                 val colW = g.tape.width() / g.days.size; val rowH = g.tape.height() / 8
                 fun alpha(bmp: Bitmap, x: Float, y: Float) = Color.alpha(bmp.getPixel(x.toInt().coerceIn(0, bmp.width - 1), y.toInt().coerceIn(0, bmp.height - 1)))
                 val msg = "$kind selecting ${if (quiet) "a quiet today" else if (selected == today) "a busy today" else "a busy past day"}"
                 for (t in 0 until 8) {
                     val y = g.tape.top + rowH * (t + 0.5f)
-                    assertTrue("$msg: track $t is lit", alpha(art.accent, g.tape.left + colW * (col + 0.5f), y) > 128)
-                    assertEquals("$msg: a neighbouring column is not", 0, alpha(art.accent, g.tape.left + colW * (other + 0.5f), y).takeIf { other != col } ?: 0)
+                    assertTrue("$msg: watch $t is read", alpha(ink, g.tape.left + colW * (col + 0.5f), y) > 128)
+                    assertEquals("$msg: a neighbouring column is not", 0, alpha(ink, g.tape.left + colW * (other + 0.5f), y))
+                    if (act.day(g.days[other]).perTrack[t] > 0) assertTrue("$msg: a hole with work in it is really a hole", alpha(sheet, g.tape.left + colW * (other + 0.5f), y) < 40)
                 }
-                assertTrue("$msg: upper pawl", alpha(art.accent, g.tape.left + colW * (col + 0.5f), g.tape.top - 3f * density) > 128)
-                assertTrue("$msg: lower pawl", alpha(art.accent, g.tape.left + colW * (col + 0.5f), g.tape.bottom + 3f * density) > 128)
+                assertTrue("$msg: upper pawl", alpha(ink, g.tape.left + colW * (col + 0.5f), g.tape.top - 3f * density) > 128)
+                assertTrue("$msg: lower pawl", alpha(ink, g.tape.left + colW * (col + 0.5f), g.tape.bottom + 3f * density) > 128)
             }
         }
+    }
+
+    /** The ring on a row marks the point of the day without opening anything, and only for a commit Punctum has read. */
+    @Test fun aRingOnTheWidgetMarksThePoint() {
+        val commit = Activity(app.repository.current()!!, today).day(today).commits[2]
+        fun tap(uri: android.net.Uri) = target.startActivity(android.content.Intent(target, OpenLinkActivity::class.java).setData(uri).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+        fun wait(what: String, ok: () -> Boolean) { val until = System.currentTimeMillis() + 20_000; while (System.currentTimeMillis() < until && !ok()) Thread.sleep(100); assertTrue(what, ok()) }
+        fun link(key: String) = "punctum://point/".toUri().buildUpon().appendPath(today.toString()).appendPath(key).build()
+        assertTrue(app.pointStore.read("fixture").isEmpty())
+        tap(link("fixture/atlas@not-a-commit")); Thread.sleep(1500); assertTrue("an unknown commit is ignored", app.pointStore.read("fixture").isEmpty())
+        tap(link(commit.key)); wait("the point was not kept") { app.pointStore.read("fixture")[today]?.key == commit.key }
+        val row = CommitRows.row(target, WidgetColours(target, today.monthValue), commit, marked = PunctumWidget.model(target, 1).point?.key == commit.key)
+        inst.runOnMainSync { assertEquals(View.VISIBLE, row.apply(target, FrameLayout(target)).findViewById<View>(R.id.row_spot).visibility) }
+        tap(link(commit.key)); wait("the point was not taken back") { app.pointStore.read("fixture").isEmpty() }
     }
 
     @Test fun staleSelectionRevertsToToday() {

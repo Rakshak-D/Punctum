@@ -1,195 +1,228 @@
 package io.activitytape.widget.ui
 
-import androidx.compose.animation.core.*
-import androidx.compose.foundation.*
+import android.os.SystemClock
+import android.view.HapticFeedbackConstants
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.CacheDrawScope
-import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.toggleableState
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.platform.UriHandler
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.foundation.text.BasicText
-import android.view.HapticFeedbackConstants
-import kotlin.math.*
+import androidx.compose.ui.unit.sp
+import io.activitytape.widget.art.Pricks
+import io.activitytape.widget.domain.safeLink
+import kotlin.math.roundToInt
 
-/** Two hairlines stay visible on the reverse masthead, the paper and filled controls. */
+val Inset = 20.dp
+
+@Composable
+fun Txt(text: String, style: TextStyle, modifier: Modifier = Modifier, color: Color = LocalPrint.current.ink, maxLines: Int = Int.MAX_VALUE, align: TextAlign = TextAlign.Unspecified) =
+    BasicText(text, modifier, style.copy(color = color, textAlign = align), maxLines = maxLines, overflow = TextOverflow.Ellipsis)
+
+/** Two rings, light and dark, so keyboard focus shows on the sheet and on the disc alike. */
 @Composable
 internal fun Modifier.focusMark(): Modifier {
     var focused by remember { mutableStateOf(false) }
-    val target = onFocusChanged { focused = it.isFocused }
-    if (!focused) return target
-    val c = LocalColors.current
-    return target.border(4.dp, c.paper).border(2.dp, c.ink)
+    val c = LocalPrint.current
+    return onFocusChanged { focused = it.isFocused }.then(if (focused) Modifier.border(4.dp, c.sheet, RoundedCornerShape(10.dp)).border(2.dp, c.ink, RoundedCornerShape(10.dp)) else Modifier)
 }
 
-/** Press feedback that never changes layout. */
+/** A press sinks a little and never moves its neighbours. */
 @Composable
-fun Modifier.pressable(enabled: Boolean = true, role: Role? = Role.Button, label: String? = null, onClick: () -> Unit): Modifier {
-    val src = remember { MutableInteractionSource() }
-    val pressed by src.collectIsPressedAsState()
-    val reduce = LocalReduceMotion.current
-    val s by animateFloatAsState(if (pressed && !reduce) 0.97f else 1f, tween(90), label = "press")
-    return this
-        .scale(s).focusMark()
+fun Modifier.pressable(enabled: Boolean = true, role: Role? = Role.Button, label: String? = null, action: String? = null, onClick: () -> Unit): Modifier {
+    val source = remember { MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
+    val s by animateFloatAsState(if (pressed && !LocalReduceMotion.current) 0.96f else 1f, tween(90), label = "press")
+    return scale(s).focusMark()
         .semantics(mergeDescendants = true) { if (role != null) this.role = role; if (label != null) contentDescription = label }
-        .clickable(interactionSource = src, indication = null, enabled = enabled, onClick = onClick)
+        .clickable(source, null, enabled, onClickLabel = action, onClick = onClick)
 }
 
-/** Draws [count] holes using the shared hole language: radius grows with how many commits it stands for. */
-fun holeRadius(unit: Float, n: Int): Float = unit * (0.24f + 0.16f * min(1f, (n - 1).coerceAtLeast(0) / 3f))
+/** A round control the size of a finger: a glyph alone, always with a spoken name. */
+@Composable
+fun GlyphButton(glyph: Glyph, label: String, modifier: Modifier = Modifier, color: Color = LocalPrint.current.ink, size: Dp = 22.dp, enabled: Boolean = true, turn: Float = 0f, onClick: () -> Unit) =
+    Box(modifier.size(48.dp).pressable(enabled, label = label, onClick = onClick), Alignment.Center) { GlyphArt(glyph, color.copy(alpha = if (enabled) color.alpha else 0.35f), Modifier.size(size), turn) }
 
-/** Paper with real holes, rendered once into a bitmap. The holes are transparent, so whatever is behind shows through. */
-fun androidx.compose.ui.draw.CacheDrawScope.paperWithHoles(paper: Color, rim: Color = Color.Unspecified, holes: DrawScope.() -> Unit): ImageBitmap {
-    val bmp = ImageBitmap(size.width.roundToInt().coerceAtLeast(1), size.height.roundToInt().coerceAtLeast(1))
-    val canvas = Canvas(bmp)
-    val before = rimColour.get()
-    rimColour.set(rim)
-    try {
-        androidx.compose.ui.graphics.drawscope.CanvasDrawScope().draw(this, layoutDirection, canvas, size) {
-            drawRect(paper)
-            holes()
-        }
-    } finally { rimColour.set(before) }
-    return bmp
-}
-
-private val rimColour = ThreadLocal<Color>().also { it.set(Color.Unspecified) }
-
-/**
- * Cuts a real hole. A fine ink rim just outside the cut keeps it legible when the light behind the paper happens to be close
- * to the paper's own tone, and gives the edge the thickness of cut stock.
- */
-fun DrawScope.punch(center: Offset, r: Float) {
-    drawCircle(Color.Black, r, center, blendMode = BlendMode.Clear)
-    val rim = rimColour.get() ?: Color.Unspecified
-    if (rim != Color.Unspecified) {
-        val stroke = min(density, r * 0.23f)
-        drawCircle(rim, r + stroke / 2, center, style = Stroke(stroke))
+@Composable
+fun PillButton(label: String, modifier: Modifier = Modifier, filled: Boolean = true, enabled: Boolean = true, glyph: Glyph? = null, onClick: () -> Unit) {
+    val c = LocalPrint.current; val shape = RoundedCornerShape(50)
+    val front = (if (filled) c.sheet else c.ink).copy(alpha = if (enabled || filled) 1f else 0.5f)
+    Row(
+        modifier.heightIn(min = 48.dp).clip(shape)
+            .then(if (filled) Modifier.background(c.ink.copy(alpha = if (enabled) 1f else 0.45f)) else Modifier.border(1.6.dp, c.ink.copy(alpha = if (enabled) 0.9f else 0.35f), shape))
+            .pressable(enabled, onClick = onClick).padding(horizontal = 18.dp, vertical = 10.dp),
+        Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), Alignment.CenterVertically,
+    ) {
+        if (glyph != null) GlyphArt(glyph, front, Modifier.size(18.dp))
+        Txt(label, Type.label(16.sp), color = front, align = TextAlign.Center)
     }
 }
 
+/** One of a few choices. The chosen one is printed solid. */
 @Composable
-fun Caps(text: String, modifier: Modifier = Modifier, color: Color = LocalColors.current.soft, size: androidx.compose.ui.unit.TextUnit = androidx.compose.ui.unit.TextUnit.Unspecified, maxLines: Int = 1) {
-    BasicText(text.uppercase(), modifier, Type.caps().let { if (size != androidx.compose.ui.unit.TextUnit.Unspecified) it.copy(fontSize = androidx.compose.ui.unit.TextUnit(maxOf(size.value, 10f), androidx.compose.ui.unit.TextUnitType.Sp)) else it }.copy(color = color), maxLines = maxLines, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-}
-
-@Composable
-fun Txt(text: String, style: TextStyle, modifier: Modifier = Modifier, color: Color = LocalColors.current.ink, maxLines: Int = Int.MAX_VALUE, textAlign: androidx.compose.ui.text.style.TextAlign? = null) {
-    BasicText(text, modifier, style.copy(color = color, textAlign = textAlign ?: androidx.compose.ui.text.style.TextAlign.Unspecified), maxLines = maxLines, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-}
-
-/** A button that looks like a punched label: filled accent, mono caps, 48dp tall. */
-@Composable
-fun PunchButton(label: String, modifier: Modifier = Modifier, filled: Boolean = true, enabled: Boolean = true, onClick: () -> Unit) {
-    val c = LocalColors.current
-    val shape = RoundedCornerShape(50)
-    Box(
-        modifier.heightIn(min = 48.dp).clip(shape)
-            .then(if (filled) Modifier.background(c.accent) else Modifier.border(1.5.dp, c.ink.copy(alpha = 0.55f), shape))
-            .pressable(enabled = enabled, onClick = onClick).padding(horizontal = 18.dp),
-        contentAlignment = Alignment.Center,
-    ) { Caps(label, color = if (!enabled) c.soft else if (filled) c.paper else c.ink, size = androidx.compose.ui.unit.TextUnit.Unspecified) }
-}
-
-/** An on/off control drawn as a punched slot with a moving hole. */
-@Composable
-fun PunchToggle(checked: Boolean, label: String, onChange: (Boolean) -> Unit) {
-    val c = LocalColors.current
-    val reduce = LocalReduceMotion.current
-    val t by animateFloatAsState(if (checked) 1f else 0f, if (reduce) snap() else spring(dampingRatio = 0.75f, stiffness = 500f), label = "toggle")
-    Box(
-        Modifier.size(width = 56.dp, height = 48.dp).semantics { toggleableState = androidx.compose.ui.state.ToggleableState(checked); role = Role.Switch; contentDescription = label + if (checked) ", on" else ", off" }
-            .focusMark().clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onChange(!checked) },
-        contentAlignment = Alignment.Center,
+fun Choice(label: String, chosen: Boolean, modifier: Modifier = Modifier, detail: String = "", role: Role = Role.RadioButton, onClick: () -> Unit) {
+    val c = LocalPrint.current; val shape = RoundedCornerShape(50)
+    Row(
+        modifier.heightIn(min = 48.dp).semantics { selected = chosen }.clip(shape)
+            .then(if (chosen) Modifier.background(c.ink) else Modifier.border(1.6.dp, c.ink.copy(alpha = 0.75f), shape))
+            .pressable(role = role, onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp),
+        Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(width = 48.dp, height = 28.dp).drawBehind {
-            drawRoundRect(lerp(c.faint, c.accent, t), cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.height / 2))
-            val r = size.height * 0.30f
-            val x = size.height / 2 + (size.width - size.height) * t
-            drawCircle(c.paper, r, Offset(x, size.height / 2))
+        Txt(label, Type.label(15.sp), color = if (chosen) c.sheet else c.ink, maxLines = 1)
+        if (detail.isNotEmpty()) Txt(detail, Type.code(13.sp), color = if (chosen) c.sheet else c.soft, maxLines = 1)
+    }
+}
+
+/** On or off: a hole that slides along a slot. */
+@Composable
+fun Switch(checked: Boolean, label: String, onChange: (Boolean) -> Unit) {
+    val c = LocalPrint.current
+    val t by animateFloatAsState(if (checked) 1f else 0f, if (LocalReduceMotion.current) snap() else spring(0.75f, 500f), label = "switch")
+    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).semantics(mergeDescendants = true) { toggleableState = ToggleableState(checked); role = Role.Switch }
+        .focusMark().clickable(remember { MutableInteractionSource() }, null) { onChange(!checked) }, verticalAlignment = Alignment.CenterVertically) {
+        Txt(label, Type.strong(), Modifier.weight(1f))
+        Box(Modifier.size(52.dp, 30.dp).drawBehind {
+            val r = CornerRadius(size.height / 2)
+            drawRoundRect(c.ink.copy(alpha = t), cornerRadius = r)
+            val line = 1.8.dp.toPx()
+            drawRoundRect(c.ink, Offset(line / 2, line / 2), androidx.compose.ui.geometry.Size(size.width - line, size.height - line), r, Stroke(line))
+            drawCircle(androidx.compose.ui.graphics.lerp(c.ink, c.sheet, t), size.height * 0.29f, Offset(size.height / 2 + (size.width - size.height) * t, size.height / 2))
         })
     }
 }
 
-/** Selectable chip row item used for segmented choices (theme, sync interval, range). */
+// Compose 1.13 deprecates the value-based text field; moving to TextFieldState changes input handling, so it is its own change.
+@Suppress("DEPRECATION")
 @Composable
-fun Choice(label: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    val c = LocalColors.current
-    val shape = RoundedCornerShape(28.dp)
-    Box(
-        modifier.heightIn(min = 48.dp).semantics { this.selected = selected }.clip(shape)
-            .background(if (selected) c.ink else Color.Transparent)
-            .pressable(role = Role.RadioButton, label = label + if (selected) ", selected" else "", onClick = onClick)
-            .padding(horizontal = 16.dp),
-        contentAlignment = Alignment.Center,
-    ) { Caps(label, color = if (selected) c.paper else c.ink) }
-}
-
-@Composable
-fun rememberTick(): () -> Unit {
-    val view = LocalView.current; val on = LocalHaptics.current
-    return remember(view, on) {
-        var last = 0L
-        val tick: () -> Unit = {
-            val now = android.os.SystemClock.uptimeMillis()
-            if (on && now - last >= 80) {
-                last = now
-                view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+fun Field(value: String, onChange: (String) -> Unit, hint: String, modifier: Modifier = Modifier, valid: Boolean = true, prose: Boolean = false, onDone: () -> Unit = {}) {
+    val c = LocalPrint.current; val style = if (prose) Type.strong() else Type.code(18.sp)
+    BasicTextField(
+        value, onChange, modifier.semantics { contentDescription = hint }, singleLine = true, textStyle = style.copy(color = c.ink), cursorBrush = SolidColor(c.ink),
+        keyboardOptions = KeyboardOptions(capitalization = if (prose) KeyboardCapitalization.Sentences else KeyboardCapitalization.None, imeAction = ImeAction.Done, autoCorrectEnabled = prose),
+        keyboardActions = KeyboardActions(onDone = { onDone() }),
+        decorationBox = { inner ->
+            Box(Modifier.fillMaxWidth().heightIn(min = 50.dp).drawBehind { drawLine(c.ink, Offset(0f, size.height), Offset(size.width, size.height), (if (valid) 1.6.dp else 3.dp).toPx()) }, Alignment.CenterStart) {
+                if (value.isEmpty()) Txt(hint, style, color = c.soft)
+                inner()
             }
-        }
-        tick
-    }
+        },
+    )
 }
 
-internal fun androidx.compose.ui.platform.UriHandler.openExternal(url: String, learning: Boolean = false) {
-    if (!io.activitytape.widget.domain.safeLink(url, learning)) return
-    try { openUri(url) } catch (_: IllegalArgumentException) {
-        // Some managed devices have no browser.
-    }
-}
-
-val Inset = 24.dp
-
-/**
- * Paper with real holes, as a background layer. Put it first in a Box and size it with matchParentSize(); the parent must
- * not paint paper of its own, or the holes would show paper instead of the backdrop. [build] draws into the paper
- * (holes via [punch], ink via normal drawing); [overlay] is redrawn every frame on top (selection rings and so on).
- */
+/** A mark for one commit of the day: a ring, or the punctum itself once the commit is the day's point. */
 @Composable
-fun PaperLayer(modifier: Modifier = Modifier, build: DrawScope.() -> Unit = {}, overlay: (DrawScope.() -> Unit)? = null) {
-    val c = LocalColors.current
-    val currentOverlay by rememberUpdatedState(overlay)
-    val sheet = remember(c, build) {
-        Modifier.drawWithCache {
-            val bmp = paperWithHoles(c.paper, c.ink.copy(alpha = if (c.dark) 0.5f else 0.34f), build)
-            onDrawWithContent { drawImage(bmp); currentOverlay?.invoke(this) }
-        }
+fun PointMark(marked: Boolean, label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val c = LocalPrint.current; val reduce = LocalReduceMotion.current
+    val fill = remember { Animatable(if (marked) 1f else 0f) }
+    LaunchedEffect(marked) { val to = if (marked) 1f else 0f; if (reduce) fill.snapTo(to) else fill.animateTo(to, if (marked) spring(0.5f, 420f) else tween(140)) }
+    Box(modifier.size(48.dp).semantics { selected = marked }.pressable(role = Role.RadioButton, label = label, onClick = onClick), Alignment.Center) {
+        Canvas(Modifier.size(24.dp)) { punctum(center, 9.dp.toPx(), fill.value, c.ink, c.spot) }
     }
-    androidx.compose.foundation.layout.Spacer(modifier.then(sheet))
 }
 
-/** Plain paper strip with side padding, for text between punched layers. */
-@Composable
-fun TextBlock(modifier: Modifier = Modifier, top: androidx.compose.ui.unit.Dp = 0.dp, bottom: androidx.compose.ui.unit.Dp = 0.dp, content: @Composable ColumnScope.() -> Unit) {
-    Column(modifier.fillMaxWidth().background(LocalColors.current.paper).padding(horizontal = Inset).padding(top = top, bottom = bottom), content = content)
+/** The one sign for "this was the point": a solid round of ink with the spot colour at its heart. [fill] runs from an open ring to that. */
+fun DrawScope.punctum(at: Offset, r: Float, fill: Float, ink: Color, spot: Color) {
+    val line = 1.8.dp.toPx()
+    drawCircle(ink, r, at, style = Stroke(line))
+    if (fill > 0f) { drawCircle(ink, r * fill.coerceAtMost(1.25f), at); drawCircle(spot, r * 0.46f * fill, at) }
 }
+
+/** A number pricked out of its surface. When it changes, the holes walk from the old figure to the new one. */
+@Composable
+fun PrickedNumber(text: String, height: Dp, modifier: Modifier = Modifier, color: Color = LocalPrint.current.ink, maxWidth: Dp = Dp.Unspecified) {
+    val reduce = LocalReduceMotion.current
+    val shift = remember { Animatable(1f) }
+    // x, y and radius of every hole, centred on the figure, in units of its height
+    var from by remember { mutableStateOf(holesOf(text)) }
+    var to by remember { mutableStateOf(from) }
+    LaunchedEffect(text) {
+        val next = holesOf(text)
+        if (next.contentEquals(to)) return@LaunchedEffect
+        from = blend(from, to, shift.value); to = next
+        if (reduce) shift.snapTo(1f) else { shift.snapTo(0f); shift.animateTo(1f, tween(320, easing = FastOutSlowInEasing)) }
+    }
+    val wide = Pricks.width(text)
+    val h = if (maxWidth != Dp.Unspecified && height * wide > maxWidth) maxWidth / wide else height
+    Canvas(modifier.size(h * wide, h).clearAndSetSemantics { }) {
+        val now = if (shift.value >= 1f) to else blend(from, to, shift.value)
+        for (i in now.indices step 3) drawCircle(color, now[i + 2] * size.height, Offset(center.x + now[i] * size.height, now[i + 1] * size.height))
+    }
+}
+
+private fun holesOf(text: String): FloatArray {
+    val half = Pricks.width(text) / 2; val p = Pricks.text(text)
+    return FloatArray(p.size * 3) { i -> val q = p[i / 3]; when (i % 3) { 0 -> q.x - half; 1 -> q.y; else -> q.r } }
+}
+
+/** Pairs the holes of two figures in stroke order. The spare holes of the longer one double up on their neighbours and part. */
+internal fun blend(a: FloatArray, b: FloatArray, t: Float): FloatArray {
+    val n = a.size / 3; val m = b.size / 3; val k = maxOf(n, m)
+    if (n == 0 || m == 0) return if (t < 0.5f) a else b
+    return FloatArray(k * 3) { i ->
+        val h = i / 3; val c = i % 3
+        val x = a[(h * n / k) * 3 + c]; val y = b[(h * m / k) * 3 + c]
+        x + (y - x) * t
+    }
+}
+
+/** A light tap in the fingertip, no more than one every [gapMs]. */
+@Composable
+fun rememberTick(gapMs: Long = 45): () -> Unit {
+    val view = LocalView.current; val on = LocalHaptics.current
+    return remember(view, on, gapMs) {
+        var last = 0L
+        { val now = SystemClock.uptimeMillis(); if (on && now - last >= gapMs) { last = now; view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) } }
+    }
+}
+
+/** A firmer one, for a hole being punched. */
+@Composable
+fun rememberPunch(): () -> Unit {
+    val view = LocalView.current; val on = LocalHaptics.current
+    return remember(view, on) { { if (on) view.performHapticFeedback(if (android.os.Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.VIRTUAL_KEY) } }
+}
+
+internal fun UriHandler.openExternal(url: String, learning: Boolean = false) {
+    if (!safeLink(url, learning)) return
+    try { openUri(url) } catch (_: IllegalArgumentException) { /* Some managed devices have no browser. */ }
+}
+
+internal fun Float.px() = roundToInt()
+internal val Round = CircleShape

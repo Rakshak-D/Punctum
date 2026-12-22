@@ -48,9 +48,9 @@ class QuietDayTest {
 
     @Test fun dayLabelsAreShortAndNeverRepeatTheClock() {
         assertEquals("", whenLabel(t, t))
-        assertEquals("YDAY", whenLabel(t.minusDays(1), t))
-        assertTrue(whenLabel(t.minusDays(3), t).matches(Regex("[A-Z]{3} \\d{1,2}")))
-        assertTrue(whenLabel(t.minusDays(12), t).matches(Regex("\\d{1,2} [A-Z]{3}")))
+        assertEquals("Yesterday", whenLabel(t.minusDays(1), t))
+        assertTrue(whenLabel(t.minusDays(3), t).matches(Regex("[A-Z][a-z]{2} \\d{1,2}")))
+        assertTrue(whenLabel(t.minusDays(12), t).matches(Regex("\\d{1,2} [A-Z][a-z]{2}")))
     }
 }
 

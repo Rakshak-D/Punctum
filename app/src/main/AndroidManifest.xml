@@ -30,9 +30,9 @@
         </activity>
 
         <activity android:name=".widget.OpenLinkActivity" android:exported="false" android:theme="@style/Theme.Punctum.Link"
-            android:excludeFromRecents="true" android:noHistory="true" />
+            android:excludeFromRecents="true" android:noHistory="true" android:taskAffinity="" />
 
-        <receiver android:name=".widget.PunctumWidget" android:exported="false" android:label="@string/app_name">
+        <receiver android:name=".widget.PunctumWidget" android:exported="false" android:label="@string/tape_widget_label">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/punctum_widget_info" />
         </receiver>

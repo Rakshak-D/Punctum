@@ -1,148 +1,62 @@
 package io.activitytape.widget.ui
 
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.activitytape.widget.BuildConfig
+import io.activitytape.widget.art.Rosette
+import io.activitytape.widget.domain.Watch
 
-/**
- * Everything that explains Punctum, kept out of the way of the pictures: how to read the tape as a key drawn in its own
- * language, where the numbers come from, what leaves the phone (nothing but requests to GitHub) and what it is made from.
- */
+/** How to read it, why it sounds as it does, where the numbers come from, and what leaves the phone. */
 @Composable
-fun AboutScreen(onClose: () -> Unit, topInset: androidx.compose.ui.unit.Dp, bottomInset: androidx.compose.ui.unit.Dp) {
-    val c = LocalColors.current
-    Column(Modifier.fillMaxSize().padding(top = topInset).clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)).background(c.paper)) {
-        Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 12.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f).semantics { heading() }) {
-                Txt("About", Type.headline(30.sp))
-                Caps("PUNCTUM ${BuildConfig.VERSION_NAME}", color = c.soft)
-            }
-            Box(Modifier.size(48.dp).pressable(label = "Close about", onClick = onClose), contentAlignment = Alignment.Center) { CloseGlyph() }
-        }
-        Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = bottomInset + 36.dp)) {
-            Heading("Reading the tape", first = true)
-            Key("Each hole is a three-hour interval with commits. One commit cuts a small hole; four or more cut the largest.") { holeSizes() }
-            Key("A column is a day. Eight rows run from midnight at the top to the evening at the bottom, in Indian Standard Time.") { tracks(c.ink) }
-            Key("Round marks above the tape show weekends. A notch marks each Monday.") { weekend(c.ink) }
-            Key("A faint dot is a quiet interval. A dashed strip is a day that has not been read yet, which is not the same as quiet.") { unread(c.ink) }
-            Key("Two small pawls close on the day being read. Touch a hole to read just its commits.") { reader(c.accent) }
-            Key("A number followed by + counts what is indexed so far. A dash means nothing is known.") { plus(c.ink) }
+fun AboutScreen(onClose: () -> Unit) = Sheet("Punctum", onClose) {
+    val c = LocalPrint.current
+    Para("A punctum is the small hole made by a point. In the Middle Ages it was also a quarter of an hour, and the plainest single note of a chant. This app is all three.")
 
-            Heading("Reading the Disc")
-            Para("The newest visible day runs around the outside. Read clockwise from midnight, with noon at the bottom. Close punches form a slot. The number counts every indexed commit on the highlighted ring.")
+    Section("Reading the disc")
+    Key("Each hole is a commit, at its own minute. The hour runs clockwise from midnight.") { body(c); val r = small(); for (m in listOf(575f, 640f, 1290f, 1350f)) drawCircle(c.lit, 3.4.dp.toPx(), Offset(r.x(m), r.y(m))) }
+    Key("The day has eight watches of three hours. In each, holes start by the hub and climb to the rim, so a full day draws eight arms.") { body(c); val r = small(); for (q in Rosette.QUARTERS) drawCircle(c.lit, 0.9.dp.toPx(), Offset(r.x(q), r.y(q))) }
+    Key("The small pricks are quarter hours. The ones not there yet have not happened.") { body(c); val r = small(); for (q in Rosette.QUARTERS) if (q < 800f) drawCircle(c.lit, 1.dp.toPx(), Offset(r.x(q), r.y(q))) }
+    Key("The point of the day: the one commit you chose.") { body(c); val r = small(); val at = Offset(r.x(1290f), r.y(1290f)); drawCircle(c.spot, 7.dp.toPx(), at, style = androidx.compose.ui.graphics.drawscope.Stroke(1.6.dp.toPx())); drawCircle(c.spot, 4.dp.toPx(), at) }
+    Key("A dashed line is a day that has not been read. That is not the same as a quiet one, and Punctum never shows it as zero. A + means there may be more.") { drawLine(c.ink, Offset(0f, center.y), Offset(size.width, center.y), 1.6.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 6.dp.toPx()))) }
 
-            Heading("Where the numbers come from")
-            Para("Commits on the default branch of public repositories, authored by the account, as GitHub’s commit search indexes them. Days are cut at midnight in Indian Standard Time (UTC+05:30), not your local time.")
-            Para("This is not the green contribution graph on a GitHub profile, which needs a sign-in and also counts private work, issues and reviews.")
-            Para("Search can lag by a few minutes and returns at most 1,000 results per query, so Punctum reads 30 days first and then deepens the history to 180 days in small windows. It never turns a gap into a zero: a day that could not be read stays unknown.")
-            Para("A streak is a run of IST days with a commit that ends today, or yesterday while today is still empty.")
+    Section("Turning and playing it")
+    Para("Drag the edge of the disc to turn it. Whatever passes the comb at the top is read out below, and you can keep turning into other days. Touch the number to hear the whole day.")
+    Para("The disc is a music box. The time in a watch picks the note, later is higher, and long gaps are folded so an empty afternoon is a rest and not a silence.")
+    Para("The eight watches are the eight pahar of the Indian day, and Hindustani music has ragas for the hours. Teachers do not all agree on which belongs where. Punctum uses one common reading:")
+    for (w in Watch.entries) Row(Modifier.padding(vertical = 3.dp)) { Txt(w.hours, Type.code(15.sp), Modifier.width(76.dp)); Txt(w.raga, Type.strong(16.sp)) }
+    Spacer(Modifier.height(8.dp))
+    Para("Only the scale of each raga is used. A raga is far more than its scale, so think of this as a nod to one. Every sound is worked out on the phone, from how a steel tine rings; nothing is recorded.")
 
-            Heading("Privacy")
-            Para("Punctum asks api.github.com and raw.githubusercontent.com for public data, without credentials, and nothing else. There is no Punctum account, server, analytics or advertising. What it reads stays on this phone, and Android backup is switched off. Private repositories are invisible by design.")
+    Section("Where the numbers come from")
+    Para("Commits on the default branch of public repositories, written by the account, as GitHub’s commit search has them. Days are cut at midnight in Indian Standard Time, wherever the phone is.")
+    Para("This is not the green graph on a GitHub profile. That needs a sign-in, and counts private work, issues and reviews.")
+    Para("Search can lag by a few minutes and returns at most 1,000 results at a time. Punctum reads 30 days first, then works back to 180.")
 
-            Heading("Made with")
-            Para("Punctum is free software under the MIT licence. The typefaces Fraunces, JetBrains Mono and Instrument Sans are used under the SIL Open Font License 1.1; their licence texts ship inside the app.")
-        }
-    }
+    Section("What leaves the phone")
+    Para("Requests for public data to api.github.com and raw.githubusercontent.com, without credentials. Nothing else: no account, server, analytics or advertising. Your points and your reasons stay here, and Android backup is off.")
+
+    Section("Made with")
+    Para("Punctum is free software under the MIT licence. Its letters are Atkinson Hyperlegible Next and Mono, made for the Braille Institute, who know about reading points. They are under the SIL Open Font License 1.1, and the licence is inside the app. The numbers are not a font: they are pricked, hole by hole.")
+    Txt("Version ${BuildConfig.VERSION_NAME}", Type.code(), color = c.soft)
 }
 
-@Composable
-private fun Heading(text: String, first: Boolean = false) {
-    Spacer(Modifier.height(if (first) 22.dp else 34.dp))
-    Box(Modifier.semantics { heading() }) { Caps(text, color = LocalColors.current.ink) }
-    Spacer(Modifier.height(12.dp))
-}
-
-@Composable
-private fun Para(text: String) {
-    Txt(text, Type.body(14.sp), color = LocalColors.current.soft)
-    Spacer(Modifier.height(10.dp))
-}
+@Composable private fun Para(text: String) = Txt(text, Type.body(), Modifier.padding(bottom = 10.dp))
 
 /** One line of the key: a drawing, then the plain sentence it stands for. */
 @Composable
-private fun Key(text: String, art: DrawScope.() -> Unit) {
-    val c = LocalColors.current
-    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        // The sample is a scrap of the real paper laid over a scrap of the dusk, so its holes show colour exactly as the tape's do.
-        Box(Modifier.size(width = 112.dp, height = 56.dp).clearAndSetSemantics { }) {
-            Canvas(Modifier.matchParentSize()) {
-                drawRoundRect(Brush.linearGradient(listOf(c.accent, c.accent2), Offset.Zero, Offset(size.width, size.height)), cornerRadius = androidx.compose.ui.geometry.CornerRadius(10.dp.toPx()))
-            }
-            Canvas(Modifier.matchParentSize().graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }) {
-                drawRoundRect(c.paper, cornerRadius = androidx.compose.ui.geometry.CornerRadius(10.dp.toPx()))
-                art()
-            }
-        }
-        Spacer(Modifier.width(16.dp))
-        Txt(text, Type.body(14.sp), Modifier.weight(1f), color = c.ink)
-    }
+private fun Key(text: String, art: DrawScope.() -> Unit) = Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
+    Canvas(Modifier.size(84.dp).clearAndSetSemantics { }) { art() }
+    Txt(text, Type.body(), Modifier.weight(1f))
 }
 
-private fun DrawScope.cut(at: Offset, r: Float) = drawCircle(Color.Black, r, at, blendMode = BlendMode.Clear)
-
-private fun DrawScope.holeSizes() {
-    for (n in 1..4) cut(Offset(size.width * (0.14f + 0.24f * (n - 1)) , size.height / 2), holeRadius(15.dp.toPx(), n))
-}
-
-private fun DrawScope.tracks(ink: Color) {
-    for (t in 0 until 8) for (i in 0 until 3) {
-        val on = (t * 5 + i * 3) % 4 != 0
-        val at = Offset(size.width * (0.28f + 0.22f * i), size.height * (0.1f + 0.115f * t))
-        if (on) cut(at, 2.6.dp.toPx()) else drawCircle(ink.copy(alpha = 0.18f), 0.9.dp.toPx(), at)
-    }
-}
-
-private fun DrawScope.weekend(ink: Color) {
-    for (i in 1..2) drawCircle(ink.copy(alpha = 0.45f), 1.dp.toPx(), Offset(size.width * (0.14f + 0.14f * i), 4.dp.toPx()))
-    for (i in 0 until 6) for (t in 0 until 3) cut(Offset(size.width * (0.14f + 0.14f * i), size.height * (0.3f + 0.2f * t)), if ((i + t) % 3 == 0) 0.9.dp.toPx() else 2.4.dp.toPx())
-    drawLine(ink.copy(alpha = 0.45f), Offset(size.width * 0.5f, 2.dp.toPx()), Offset(size.width * 0.5f, 6.dp.toPx()), 1.dp.toPx())
-}
-
-private fun DrawScope.unread(ink: Color) {
-    for (t in 0 until 3) drawCircle(ink.copy(alpha = 0.18f), 1.4.dp.toPx(), Offset(size.width * 0.22f, size.height * (0.25f + 0.25f * t)))
-    drawLine(ink.copy(alpha = 0.3f), Offset(size.width * 0.62f, 10.dp.toPx()), Offset(size.width * 0.62f, size.height - 10.dp.toPx()), 1.2.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(2.dp.toPx(), 3.dp.toPx())))
-}
-
-private fun DrawScope.reader(accent: Color) {
-    val x = size.width / 2
-    for (t in 0 until 4) drawCircle(accent, holeRadius(14.dp.toPx(), 1 + t % 3), Offset(x, size.height * (0.2f + 0.2f * t)))
-    with(Reader) { pawls(x, 6.dp.toPx(), size.height - 6.dp.toPx(), accent, 4.dp, 0.dp) }
-}
-
-private fun DrawScope.plus(ink: Color) {
-    for (i in 0..1) cut(Offset(size.width * (0.2f + 0.3f * i), size.height * 0.5f), 4.2.dp.toPx())
-    drawLine(ink.copy(alpha = 0.55f), Offset(size.width * 0.72f, size.height * 0.5f), Offset(size.width * 0.88f, size.height * 0.5f), 2.dp.toPx(), StrokeCap.Round)
-}
-
-@Composable
-internal fun CloseGlyph() {
-    val c = LocalColors.current
-    Canvas(Modifier.size(18.dp)) {
-        val s = 1.8.dp.toPx()
-        drawLine(c.ink, Offset(0f, 0f), Offset(size.width, size.height), s, StrokeCap.Round)
-        drawLine(c.ink, Offset(size.width, 0f), Offset(0f, size.height), s, StrokeCap.Round)
-    }
-}
+private fun DrawScope.small() = Rosette(center.x, center.y, size.minDimension / 2)
+private fun DrawScope.body(c: Print) = drawCircle(c.body)

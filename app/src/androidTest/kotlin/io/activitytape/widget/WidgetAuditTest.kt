@@ -213,7 +213,7 @@ class WidgetAuditTest {
                 check(g.tape.top >= 0 && g.tape.height() >= 20 * density && g.tape.bottom + (if (kind == Kind.STRIP) 0f else 12 * density) <= g.h + 1f, "the tape or its axis is cut off")
                 check(g.hero.height() >= 10 * density && g.hero.width() > 0, "nothing to tap to open the app")
                 g.list?.let { check(it.height() >= 40 * density, "the commit list is a sliver") }
-                render.paper.recycle(); render.ink.recycle(); render.accent.recycle()
+                render.layers.values.forEach { it.recycle() }
             }
         }
         assertTrue(problems.entries.joinToString("\n", "\n") { (k, v) -> "$k [${v.size}] ${v.take(12).joinToString()}" }, problems.isEmpty())

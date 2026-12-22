@@ -1,5 +1,30 @@
 # Changelog
 
+## 3.0.0 · The point of the day
+
+Punctum has been rethought from the beginning. It used to count commits. Now it helps you look at a day, listen to it, and say what mattered.
+
+**New**
+- **The day is a disc.** One hole for each commit at its own minute, on eight arms of three hours. Drag it round to read commit by commit, and on into other days.
+- **It plays.** Touch the number and the day sounds like a music box. Each part of the day has the scale of a raga for those hours. All sound is made on the phone, only when asked for, and never on a silent phone without headphones.
+- **The point of the day.** Mark one commit, and say why if you like. Points are kept on the phone after the 180-day history has moved on, and they survive clearing the cache.
+- **The roll.** All 180 days on one long strip in place of four pages of charts. Search messages, follow a repository, or pick a part of the day.
+- **Tell someone what you did.** A plain summary of yesterday, 7 days or this month to copy or share.
+- **Twelve papers**, one for each month, by day and by night.
+
+**Widgets**
+- Punctum Disc now shows one day as the app does. Larger sizes ask for the point of the day, and rows have a ring to mark it without opening the app.
+- Punctum Tape keeps its real holes and its touchable columns, with the new figures and papers.
+- Widgets already on the home screen stay where they are.
+
+**Changed**
+- The app opens on today. Rhythm, Repos and Trail are now part of the roll.
+- The seven palettes are replaced by the papers. If you had chosen wallpaper colours, they stay.
+- New letters, Atkinson Hyperlegible, and new figures pricked hole by hole.
+
+**The same as before**
+- No sign-in, no analytics, the same two hosts, the same permissions, the same signing key. Counts, unknown days and the sync rules have not changed.
+
 ## 1.0.1 · Chart interaction
 
 - Keep scrolling when a chart gesture turns vertical. Leave margins free for paging and restore the selection after an interrupted scrub.

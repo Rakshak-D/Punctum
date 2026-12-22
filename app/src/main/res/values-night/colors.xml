@@ -1,8 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="pt_paper">#181612</color>
-    <color name="pt_ink">#F1EBDF</color>
-    <color name="pt_ink_soft">#99E6DFD0</color>
-    <color name="pt_accent">#FF7A4A</color>
-    <color name="pt_window">#181612</color>
+    <color name="pt_sheet">#210B1F</color>
+    <color name="pt_body">#4B222D</color>
+    <color name="pt_ink">#FBCB83</color>
+    <color name="pt_lit">#F7A01D</color>
+    <color name="pt_spot">#FF6A8E</color>
+    <color name="pt_window">#120E17</color>
 </resources>

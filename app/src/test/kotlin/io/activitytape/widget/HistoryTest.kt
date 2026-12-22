@@ -95,14 +95,4 @@ class HistoryTest {
         assertTrue(s.commits.isEmpty())
         assertFalse(s.verified(today))
     }
-
-    @Test fun everyHistoricalDateFitsItsSheetAtEveryScale() {
-        for (age in 0L..179L) for (length in listOf(30, 60, 90)) {
-            val date = today.minusDays(age)
-            val end = tapeEnd(today, date, length)
-            assertTrue(end <= today)
-            assertTrue(date in end.minusDays(length - 1L)..end)
-            assertEquals(0L, (today.toEpochDay() - end.toEpochDay()) % length)
-        }
-    }
 }

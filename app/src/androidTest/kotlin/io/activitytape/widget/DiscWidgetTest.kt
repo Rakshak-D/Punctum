@@ -26,7 +26,9 @@ class DiscWidgetTest {
         val density = target.resources.displayMetrics.density
         val now = System.currentTimeMillis()
         val activity = Activity(TestData.snapshot(today, todayCount = 187), today)
+        val point = io.activitytape.widget.domain.Point.of(activity.day(today).commits[5].copy(message = "Write the regression test that pins the day boundary to midnight in India, whatever the phone says"))
         val models = mapOf(
+            "answered" to WidgetModel(activity, today, false, "", now, now, points = mapOf(today to point)),
             "today" to WidgetModel(activity, today, false, "", now, now),
             "past day" to WidgetModel(activity, today.minusDays(3), false, "", now, now),
             "oldest day" to WidgetModel(activity, today.minusDays(29), false, "", now, now),
@@ -61,28 +63,31 @@ class DiscWidgetTest {
                 check(steps.all { it.width() >= 24 * density && it.height() >= 24 * density }, "a step control is too small to touch")
                 check(g.sync == null || g.sync.width() >= 24 * density, "the sync control is too small to touch")
                 if (g.list != null) check(g.list.height() >= 40 * density, "the commit list is a sliver")
-                r.paper.recycle(); r.ink.recycle(); r.accent.recycle()
+                check(steps.none { a -> g.sync != null && overlap(a, g.sync) }, "a step control covers the refresh")
+                r.layers.values.forEach { it.recycle() }
             }
         }
         assertTrue(problems.entries.joinToString("\n", "\n") { (k, v) -> "$k [${v.size}] ${v.take(12).joinToString()}" }, problems.isEmpty())
     }
 
     @Test fun aCommitIsAHoleAtItsOwnMinuteOnItsOwnDay() {
-        // Two renders that differ only in one commit's minute must differ in the paper's holes, and a day with no commits must punch none.
-        val quiet = Activity(TestData.snapshot(today, todayCount = 0), today)
-        val busy = Activity(TestData.snapshot(today, todayCount = 40), today)
         val now = System.currentTimeMillis()
-        val art = DiscArt(target, 2f, 1f)
-        fun holes(a: Activity): Int {
-            val r = art.render(Kind.TALL, 320f, 300f, WidgetModel(a, today, false, "", now, now))
-            var clear = 0
-            val b = r.paper
-            val px = IntArray(b.width * b.height); b.getPixels(px, 0, b.width, 0, 0, b.width, b.height)
-            val box = r.geo.tape
-            for (y in box.top.toInt() until box.bottom.toInt()) for (x in box.left.toInt() until box.right.toInt()) if (android.graphics.Color.alpha(px[y * b.width + x]) < 40) clear++
-            return clear
+        val at = listOf(65, 610, 1385)
+        val commits = at.map { TestData.snapshot(today).commits.first().copy(sha = "m$it", epochMs = io.activitytape.widget.domain.Ist.startOf(today.minusDays(1)) + it * 60_000L) }
+        fun lit(cs: List<io.activitytape.widget.domain.Commit>): Pair<Geo, android.graphics.Bitmap> {
+            val a = Activity(TestData.snapshot(today).copy(commits = cs), today)
+            return DiscArt(target, 2f, 1f).render(Kind.TALL, 320f, 300f, WidgetModel(a, today.minusDays(1), false, "", now, now)).let { it.geo to it.layers.getValue(Layer.LIT) }
         }
-        assertTrue("more commits cut more paper away", holes(busy) > holes(quiet))
+        val (g, some) = lit(commits); val (_, none) = lit(emptyList())
+        val r = io.activitytape.widget.art.Rosette(g.tape.centerX(), g.tape.centerY(), g.tape.width() / 2)
+        for (m in at) {
+            // Between two quarter-hour pricks, so only a commit can have made the hole.
+            val x = r.x(m.toFloat()).toInt(); val y = r.y(m.toFloat()).toInt()
+            assertTrue("a hole at minute $m", android.graphics.Color.alpha(some.getPixel(x, y)) > 200)
+        }
+        val px = IntArray(some.width * some.height); val qx = IntArray(px.size)
+        some.getPixels(px, 0, some.width, 0, 0, some.width, some.height); none.getPixels(qx, 0, some.width, 0, 0, some.width, some.height)
+        assertTrue("commits add light to a day that had none", px.count { android.graphics.Color.alpha(it) > 128 } > qx.count { android.graphics.Color.alpha(it) > 128 })
     }
 
     @Test fun theDiscCarriesItsOwnControlsAndSayWhereTheyGo() {

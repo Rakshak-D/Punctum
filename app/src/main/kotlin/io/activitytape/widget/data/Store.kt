@@ -56,7 +56,7 @@ object SnapshotJson {
     }
 }
 
-data class Prefs(val login: String, val theme: String, val palette: String, val haptics: Boolean, val learningRepo: String, val syncHours: Int, val hidden: Set<String>)
+data class Prefs(val login: String, val theme: String, val stock: String, val haptics: Boolean, val sound: Boolean, val learningRepo: String, val syncHours: Int, val hidden: Set<String>)
 
 /** User choices. Small, synchronous, and observable through SharedPreferences. */
 class Settings(private val p: SharedPreferences) {
@@ -86,8 +86,14 @@ class Settings(private val p: SharedPreferences) {
     val hasLogin: Boolean get() = p.contains("login")
     /** "system" | "light" | "dark" */
     var theme: String get() = p.getString("theme", "system") ?: "system"; set(v) { p.edit { putString("theme", v) } }
-    /** "wallpaper" | "ember" | "signal" | "moss" | "orchid" | "tide" | "slate" */
-    var palette: String get() = p.getString("palette", "wallpaper") ?: "wallpaper"; set(v) { p.edit { putString("palette", v) } }
+    /**
+     * The paper: "month" for one that changes on the first, a stock's id to stay on it, or "wallpaper". Versions before 3 kept
+     * a palette instead. Its colours are gone, but someone who had picked the wallpaper's keeps those.
+     */
+    var stock: String
+        get() = p.getString("stock", null) ?: if (p.getString("palette", null) == "wallpaper") "wallpaper" else "month"
+        set(v) { p.edit { putString("stock", v) } }
+    var sound: Boolean get() = p.getBoolean("sound", true); set(v) { p.edit { putBoolean("sound", v) } }
     var haptics: Boolean get() = p.getBoolean("haptics", true); set(v) { p.edit { putBoolean("haptics", v) } }
     /** Name of a repository holding a Deep-ML `progress.json`. Empty (the default) means the Trail page is off. */
     var learningRepo: String get() = p.getString("learning_repo", "") ?: ""; set(v) { p.edit { putString("learning_repo", v.trim()) } }
@@ -104,7 +110,7 @@ class Settings(private val p: SharedPreferences) {
         get() = p.getStringSet("hidden_repos", emptySet()) ?: emptySet()
         set(v) { p.edit { putStringSet("hidden_repos", v.toSet()) } }
 
-    fun prefs() = Prefs(login, theme, palette, haptics, learningRepo, syncHours, hiddenRepos)
+    fun prefs() = Prefs(login, theme, stock, haptics, sound, learningRepo, syncHours, hiddenRepos)
 
     /** Emits the current preferences, then again after every change. */
     fun changes(): kotlinx.coroutines.flow.Flow<Prefs> = kotlinx.coroutines.flow.callbackFlow {
@@ -174,5 +180,54 @@ class SnapshotStore(private val dir: File) {
         cached = null
         validPrimary = false
         cachedStamp = -2L
+    }
+}
+
+/**
+ * The points a person has marked, by account. They are the only thing in Punctum that GitHub does not already hold, so they
+ * live in their own file: refreshing, clearing the cache or changing the account never touches them.
+ */
+class PointStore(private val dir: File) {
+    private val file = File(dir, "points.json")
+    private val backup = File(dir, "points.json.bak")
+    private var all: MutableMap<String, MutableMap<LocalDate, Point>>? = null
+
+    private fun decode(f: File): MutableMap<String, MutableMap<LocalDate, Point>>? = if (!f.isFile) null else runCatching {
+        val o = JSONObject(f.readText()); require(o.getInt("v") == 1)
+        val accounts = o.getJSONObject("accounts"); val out = HashMap<String, MutableMap<LocalDate, Point>>()
+        for (login in accounts.keys()) {
+            val a = accounts.getJSONArray(login); val points = HashMap<LocalDate, Point>()
+            for (i in 0 until a.length()) a.getJSONObject(i).let {
+                val d = LocalDate.parse(it.getString("day"))
+                points[d] = Point(d, it.getString("s"), it.getString("r"), it.getString("m"), it.getString("u"), it.getLong("t"), it.optString("why"))
+            }
+            out[login] = points
+        }
+        out
+    }.getOrNull()
+
+    private fun load() = all ?: (decode(file) ?: decode(backup) ?: HashMap()).also { all = it }
+
+    @Synchronized fun read(login: String): Map<LocalDate, Point> = load()[login.lowercase()]?.toMap().orEmpty()
+
+    /** Marks a day's point, replacing the one it had. */
+    @Synchronized fun put(login: String, point: Point) { load().getOrPut(login.lowercase()) { HashMap() }[point.day] = point; save() }
+    @Synchronized fun remove(login: String, day: LocalDate) { if (load()[login.lowercase()]?.remove(day) != null) save() }
+
+    private fun save() {
+        val accounts = JSONObject()
+        for ((login, points) in load()) accounts.put(login, JSONArray().also { a -> points.values.sortedBy { it.day }.forEach {
+            a.put(JSONObject().put("day", it.day.toString()).put("s", it.sha).put("r", it.repo).put("m", it.message).put("u", it.url).put("t", it.epochMs).put("why", it.note))
+        } })
+        dir.mkdirs()
+        val tmp = File(dir, "points.json.tmp")
+        tmp.outputStream().use { it.write(JSONObject().put("v", 1).put("accounts", accounts).toString().toByteArray()); it.fd.sync() }
+        // Only a file that still reads becomes the backup, so one bad write can never cost both copies.
+        if (decode(file) != null) {
+            val copy = File(dir, "points.json.bak.tmp")
+            file.copyTo(copy, overwrite = true)
+            Files.move(copy.toPath(), backup.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
+        }
+        Files.move(tmp.toPath(), file.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
     }
 }

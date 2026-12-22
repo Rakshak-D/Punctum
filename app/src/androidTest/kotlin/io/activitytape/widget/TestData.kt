@@ -45,19 +45,21 @@ object TestData {
  * Tests seed a snapshot under the login "fixture"; the transport is replaced so no test can ever reach GitHub.
  */
 class Sandbox(private val app: PunctumApp) {
-    private val login = app.settings.login; private val theme = app.settings.theme; private val palette = app.settings.palette
+    private val login = app.settings.login; private val theme = app.settings.theme; private val stock = app.settings.stock
+    private val sound = app.settings.sound; private val haptics = app.settings.haptics
     private val learning = app.settings.learningRepo; private val hidden = app.settings.hiddenRepos; private val snapshot = app.store.read(login)
 
     fun enter(today: LocalDate, snap: Snapshot = TestData.snapshot(today)) {
         app.httpFactory = { _ -> io.activitytape.widget.data.Http { throw io.activitytape.widget.data.SyncException("offline (test)", io.activitytape.widget.data.SyncException.Kind.OFFLINE) } }
         app.settings.login = "fixture"; app.settings.lastError = ""; app.settings.syncingUntil = 0
-        app.settings.theme = "light"; app.settings.palette = "wallpaper"; app.settings.hiddenRepos = emptySet(); app.settings.learningRepo = "deep-ml"
+        app.settings.theme = "light"; app.settings.stock = "wallpaper"; app.settings.sound = false; app.settings.hiddenRepos = emptySet(); app.settings.learningRepo = "deep-ml"
+        app.pointStore.read("fixture").keys.forEach { app.pointStore.remove("fixture", it) }
         app.store.write(snap); app.repository.reload()
     }
 
     fun exit() {
         app.httpFactory = null; app.networkCheck = null
-        app.settings.login = login; app.settings.theme = theme; app.settings.palette = palette; app.settings.hiddenRepos = hidden; app.settings.learningRepo = learning
+        app.settings.login = login; app.settings.theme = theme; app.settings.stock = stock; app.settings.sound = sound; app.settings.haptics = haptics; app.settings.hiddenRepos = hidden; app.settings.learningRepo = learning
         app.settings.lastError = ""; app.settings.syncingUntil = 0
         if (snapshot != null) app.store.write(snapshot) else app.store.clear()
         app.repository.reload()

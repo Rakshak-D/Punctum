@@ -1,6 +1,8 @@
 package io.activitytape.widget
 
 import io.activitytape.widget.domain.*
+import io.activitytape.widget.ui.headline
+import io.activitytape.widget.ui.story
 import org.junit.Assert.*
 import org.junit.Test
 import java.time.Instant
@@ -43,7 +45,7 @@ class DomainTest {
         val cov = t.minusDays(4)
         val a = Fx.activity((0..4).map { Fx.commit(t.minusDays(it.toLong())) }, cov)
         assertEquals(5, a.streak.current); assertTrue(a.streak.capped)
-        assertTrue(a.insights().first { it.id == "streak" }.title.endsWith("+"))
+        assertTrue(story(a), story(a).contains("5+ days in a row"))
     }
 
     @Test fun weekComparisonNeedsTwoWeeksOfHistory() {
@@ -65,9 +67,7 @@ class DomainTest {
         val r = Fx.activity(cs).rhythm()
         assertEquals(15, r.total)
         assertEquals(7 to 12, r.peakBlock())
-        val ins = Fx.activity(cs).insights().first { it.id == "rhythm" }
-        assertTrue(ins.title, ins.title.contains("21:00–24:00"))
-        assertTrue(ins.body, ins.body.startsWith("80%"))
+        assertEquals("Mostly ${Watch.NIGHT.phrase}", headline(Fx.activity(cs)))
     }
 
     @Test fun reposAreRankedAndGetLanguageFromMetadata() {
@@ -75,7 +75,7 @@ class DomainTest {
         val snap = Fx.snap(cs, repos = listOf(RepoMeta("me/big", "Kotlin", "", 0, 0)))
         val r = Activity(snap, t).repos(30)
         assertEquals("big", r[0].short); assertEquals("Kotlin", r[0].language); assertEquals(5, r[0].count)
-        assertEquals(5.0 / 7, r[0].share, 1e-9)
+        assertEquals(1, r[0].activeDays); assertEquals("small", r[1].short); assertEquals("", r[1].language)
     }
 
     @Test fun commitsOutsideHistoryAreIgnoredAndEmptyDaysAreZero() {
@@ -84,9 +84,9 @@ class DomainTest {
         assertEquals(listOf(0, 0, 1), a.counts(3).toList())
     }
 
-    @Test fun noActivityMeansNoInsightsAndNoCrash() {
+    @Test fun noActivityIsNotACrash() {
         val a = Fx.activity(emptyList())
-        assertTrue(a.insights().isEmpty()); assertEquals(0, a.streak.current); assertNull(a.busiestDay())
+        assertTrue(a.repos(30).isEmpty()); assertEquals(0, a.rhythm().total); assertEquals(0, a.streak.current); assertNull(a.busiestDay())
     }
 
     @Test fun learningStats() {

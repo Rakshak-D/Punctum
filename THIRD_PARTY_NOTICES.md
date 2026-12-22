@@ -6,9 +6,8 @@ Punctum is MIT-licensed ([LICENSE](LICENSE)). It bundles and links the following
 
 The full texts are in `app/src/main/assets/licenses/` and the typefaces are credited in About.
 
-- **Fraunces**, © 2018 The Fraunces Project Authors, <https://github.com/undercasetype/Fraunces>
-- **Instrument Sans**, © 2022 The Instrument Sans Project Authors, <https://github.com/Instrument/instrument-sans>
-- **JetBrains Mono**, © 2020 The JetBrains Mono Project Authors, <https://github.com/JetBrains/JetBrainsMono>
+- **Atkinson Hyperlegible Next**, © 2020-2024 The Atkinson Hyperlegible Next Project Authors, <https://github.com/googlefonts/atkinson-hyperlegible-next>
+- **Atkinson Hyperlegible Mono**, © 2020-2024 The Atkinson Hyperlegible Mono Project Authors, <https://github.com/googlefonts/atkinson-hyperlegible-next-mono>
 
 ## Libraries (Apache License 2.0)
 
@@ -20,4 +19,4 @@ JUnit 4 (EPL 1.0), `org.json` (JSON licence), AndroidX Test and UiAutomator (Apa
 
 ## Artwork
 
-The app icon and widget artwork are original and drawn in code or vector XML.
+The app icon, figures and widget artwork are original and drawn in code or vector XML. The sounds are synthesised by the app; it contains no recordings.
