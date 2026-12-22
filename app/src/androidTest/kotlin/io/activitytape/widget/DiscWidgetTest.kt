@@ -26,7 +26,9 @@ class DiscWidgetTest {
         val density = target.resources.displayMetrics.density
         val now = System.currentTimeMillis()
         val activity = Activity(TestData.snapshot(today, todayCount = 187), today)
+        val point = io.activitytape.widget.domain.Point.of(activity.day(today).commits[5].copy(message = "Write the regression test that pins the day boundary to midnight in India, whatever the phone says"))
         val models = mapOf(
+            "answered" to WidgetModel(activity, today, false, "", now, now, points = mapOf(today to point)),
             "today" to WidgetModel(activity, today, false, "", now, now),
             "past day" to WidgetModel(activity, today.minusDays(3), false, "", now, now),
             "oldest day" to WidgetModel(activity, today.minusDays(29), false, "", now, now),
@@ -49,40 +51,52 @@ class DiscWidgetTest {
                 check(g.texts.all { bounds.contains(it) }, "text leaves the widget")
                 val others = g.texts.filter { it != g.number }
                 check(others.indices.none { i -> (i + 1 until others.size).any { j -> overlap(others[i], others[j]) } }, "text overlaps text")
-                // No label may sit on the rings: only the count belongs inside the disc.
-                val cx = g.tape.centerX(); val cy = g.tape.centerY(); val rad = g.tape.width() / 2
-                check(others.none { t -> val nx = cx.coerceIn(t.left, t.right); val ny = cy.coerceIn(t.top, t.bottom); hypot(nx - cx, ny - cy) < rad - 1f }, "text sits on the rings")
-                check(g.tape.width() >= (if (kind == Kind.STRIP) 28 else 36) * density, "the disc is too small to read")
+                if (kind == Kind.STRIP) check(g.texts.none { overlap(it, g.tape) }, "text overlaps the day's line")
+                else {
+                    // Holes lie between the hub and the rim, so words and figures are either wholly in the hub or wholly off the disc.
+                    val cx = g.tape.centerX(); val cy = g.tape.centerY(); val rad = g.tape.width() / 2
+                    check(g.texts.none { t ->
+                        val nearest = hypot(cx.coerceIn(t.left, t.right) - cx, cy.coerceIn(t.top, t.bottom) - cy)
+                        val farthest = hypot(maxOf(cx - t.left, t.right - cx), maxOf(cy - t.top, t.bottom - cy))
+                        nearest < rad - 1f && farthest > rad * 0.5f + 1f
+                    }, "text sits among the holes")
+                    check(others.none { overlap(it, g.number) }, "a word touches the number")
+                }
+                check(g.tape.width() >= (if (kind == Kind.STRIP) 28 else 36) * density, if (kind == Kind.STRIP) "the day's line is too short to read" else "the disc is too small to read")
                 check(g.tape.left >= 0 && g.tape.top >= 0 && g.tape.right <= g.w && g.tape.bottom <= g.h, "the disc is cut off")
                 if (m.activity != null && kind != Kind.STRIP) check(g.number.height() >= 9 * density, "the count is missing or unreadably small")
                 check(g.hero.height() >= 10 * density && g.hero.width() > 0, "nothing to tap to open the app")
                 val steps = listOfNotNull(g.prev, g.next, g.home)
                 check(steps.indices.none { i -> (i + 1 until steps.size).any { j -> overlap(steps[i], steps[j]) } }, "step controls overlap")
+                if (kind == Kind.SMALL) check((steps + listOfNotNull(g.sync)).all { hypot(it.centerX() - g.tape.centerX(), it.centerY() - g.tape.centerY()) <= g.tape.width() / 2 + 24 * density }, "a control has drifted away from the disc")
                 check(steps.all { it.width() >= 24 * density && it.height() >= 24 * density }, "a step control is too small to touch")
                 check(g.sync == null || g.sync.width() >= 24 * density, "the sync control is too small to touch")
                 if (g.list != null) check(g.list.height() >= 40 * density, "the commit list is a sliver")
-                r.paper.recycle(); r.ink.recycle(); r.accent.recycle()
+                check(steps.none { a -> g.sync != null && overlap(a, g.sync) }, "a step control covers the refresh")
+                r.layers.values.forEach { it.recycle() }
             }
         }
         assertTrue(problems.entries.joinToString("\n", "\n") { (k, v) -> "$k [${v.size}] ${v.take(12).joinToString()}" }, problems.isEmpty())
     }
 
     @Test fun aCommitIsAHoleAtItsOwnMinuteOnItsOwnDay() {
-        // Two renders that differ only in one commit's minute must differ in the paper's holes, and a day with no commits must punch none.
-        val quiet = Activity(TestData.snapshot(today, todayCount = 0), today)
-        val busy = Activity(TestData.snapshot(today, todayCount = 40), today)
         val now = System.currentTimeMillis()
-        val art = DiscArt(target, 2f, 1f)
-        fun holes(a: Activity): Int {
-            val r = art.render(Kind.TALL, 320f, 300f, WidgetModel(a, today, false, "", now, now))
-            var clear = 0
-            val b = r.paper
-            val px = IntArray(b.width * b.height); b.getPixels(px, 0, b.width, 0, 0, b.width, b.height)
-            val box = r.geo.tape
-            for (y in box.top.toInt() until box.bottom.toInt()) for (x in box.left.toInt() until box.right.toInt()) if (android.graphics.Color.alpha(px[y * b.width + x]) < 40) clear++
-            return clear
+        val at = listOf(65, 610, 1385)
+        val commits = at.map { TestData.snapshot(today).commits.first().copy(sha = "m$it", epochMs = io.activitytape.widget.domain.Ist.startOf(today.minusDays(1)) + it * 60_000L) }
+        fun lit(cs: List<io.activitytape.widget.domain.Commit>): Pair<Geo, android.graphics.Bitmap> {
+            val a = Activity(TestData.snapshot(today).copy(commits = cs), today)
+            return DiscArt(target, 2f, 1f).render(Kind.TALL, 320f, 300f, WidgetModel(a, today.minusDays(1), false, "", now, now)).let { it.geo to it.layers.getValue(Layer.LIT) }
         }
-        assertTrue("more commits cut more paper away", holes(busy) > holes(quiet))
+        val (g, some) = lit(commits); val (_, none) = lit(emptyList())
+        val r = io.activitytape.widget.art.Rosette(g.tape.centerX(), g.tape.centerY(), g.tape.width() / 2)
+        for (m in at) {
+            // Between two quarter-hour pricks, so only a commit can have made the hole.
+            val x = r.x(m.toFloat()).toInt(); val y = r.y(m.toFloat()).toInt()
+            assertTrue("a hole at minute $m", android.graphics.Color.alpha(some.getPixel(x, y)) > 200)
+        }
+        val px = IntArray(some.width * some.height); val qx = IntArray(px.size)
+        some.getPixels(px, 0, some.width, 0, 0, some.width, some.height); none.getPixels(qx, 0, some.width, 0, 0, some.width, some.height)
+        assertTrue("commits add light to a day that had none", px.count { android.graphics.Color.alpha(it) > 128 } > qx.count { android.graphics.Color.alpha(it) > 128 })
     }
 
     @Test fun theDiscCarriesItsOwnControlsAndSayWhereTheyGo() {

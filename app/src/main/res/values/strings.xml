@@ -1,8 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Punctum</string>
-    <string name="widget_description">Your GitHub commits as a strip of punched tape. Each hole marks a three-hour interval with commits.</string>
+    <string name="tape_widget_label">Punctum Tape</string>
+    <string name="widget_description">The last weeks of your GitHub commits as a punched tape. The holes are real: your wallpaper shows through them.</string>
     <string name="disc_widget_label">Punctum Disc</string>
-    <string name="disc_widget_description">Your GitHub commits rolled into a reel: daily rings on a 24-hour clock. Nearby commits join into slots.</string>
-    <string name="widget_retry">Open Punctum to reload the tape</string>
+    <string name="disc_widget_description">One day of your GitHub commits as a disc, from midnight round to midnight.</string>
+    <string name="widget_retry">Open Punctum to draw this again</string>
 </resources>

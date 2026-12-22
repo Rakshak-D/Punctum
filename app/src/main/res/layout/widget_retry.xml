@@ -5,5 +5,5 @@
     android:layout_height="match_parent"
     android:gravity="center"
     android:textColor="@color/pt_ink"
-    android:fontFamily="@font/fraunces"
+    style="@style/WidgetWords"
     android:text="@string/widget_retry" />

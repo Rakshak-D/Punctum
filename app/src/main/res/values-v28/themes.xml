@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="WidgetWords"><item name="android:fontFamily">@font/widget_words</item></style>
+    <style name="WidgetCode"><item name="android:fontFamily">@font/widget_code</item></style>
+</resources>

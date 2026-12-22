@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Drive the app with scripted gestures and report frame times from `dumpsys gfxinfo ... framestats`.
 
-    python tools/frame-stats.py scrub|scroll|reader [runs]
+    python tools/frame-stats.py turn|scroll [runs]
 
-Needs one device with the app installed and showing the Tape page. Reports, per run, the
+Needs one device with the app installed and showing the Day page. Reports, per run, the
 total time of each frame and the part spent on the app's main thread (input handling through issuing draw commands).
 The emulator's GPU is not a phone's, so the main-thread column is the one to compare between builds.
 """
@@ -36,18 +36,16 @@ def frames():
 
 def scenario(name):
     w, h = [int(x) for x in sh("wm", "size").split(":")[-1].strip().split("x")]
-    if name == "scrub":      # across the 30-day tape, both ways, at finger speed
-        y = int(h * 0.48)
-        left, right = round(w * 120 / 1080), round(w * 950 / 1080)
+    if name == "turn":       # across the top of the disc, both ways, at finger speed
+        y = int(h * 0.19)
+        left, right = round(w * 0.28), round(w * 0.72)
         for i in range(8): swipe(right, y, left, y, 420) if i % 2 == 0 else swipe(left, y, right, y, 420)
     elif name == "scroll":
         for i in range(4): swipe(w // 2, int(h * .8), w // 2, int(h * .3), 300); swipe(w // 2, int(h * .3), w // 2, int(h * .8), 300)
-    elif name == "reader":   # open and close the day reader, change interval
-        for i in range(4): sh("input", "tap", "300", str(int(h * .3))); sh("sleep", "0.4")
     else: raise SystemExit("unknown scenario")
 
 if __name__ == "__main__":
-    name = sys.argv[1] if len(sys.argv) > 1 else "scrub"; runs = int(sys.argv[2]) if len(sys.argv) > 2 else 3
+    name = sys.argv[1] if len(sys.argv) > 1 else "turn"; runs = int(sys.argv[2]) if len(sys.argv) > 2 else 3
     allt, allu = [], []
     for r in range(runs):
         scenario(name); sh("sleep", "0.3"); sh("dumpsys", "gfxinfo", PKG, "reset"); scenario(name); sh("sleep", "0.5")

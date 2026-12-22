@@ -15,6 +15,7 @@ import java.time.LocalDate
 class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application as PunctumApp
     private val repo = app.repository
+    private val changes = Dispatchers.IO.limitedParallelism(1)
 
     val prefs: StateFlow<Prefs> = app.settings.changes().stateIn(viewModelScope, SharingStarted.Eagerly, app.settings.prefs())
     val sync: StateFlow<SyncState> = repo.state
@@ -29,12 +30,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     val snapshot: StateFlow<Snapshot?> = repo.snapshot
+    val points: StateFlow<Map<LocalDate, Point>> = repo.points
+    val music by lazy { io.activitytape.widget.sound.MusicBox(app) }
+
+    fun togglePoint(c: Commit) { viewModelScope.launch(changes) { repo.togglePoint(c) } }
+    fun removePoint(day: LocalDate) { viewModelScope.launch(changes) { repo.removePoint(day) } }
+    fun setReason(day: LocalDate, reason: String) { viewModelScope.launch(changes) { repo.setReason(day, reason) } }
 
     fun syncNow() = SyncScheduler.syncNow(app, userAsked = true)
-    private val changes = Dispatchers.IO.limitedParallelism(1)
     fun setLogin(login: String) { viewModelScope.launch(changes) { repo.changeLogin(login) } }
     fun setTheme(v: String) { app.settings.theme = v; PunctumWidget.updateAll(app) }
-    fun setPalette(v: String) { app.settings.palette = v; PunctumWidget.updateAll(app) }
+    fun setStock(v: String) { app.settings.stock = v; PunctumWidget.updateAll(app) }
+    fun setSound(v: Boolean) { app.settings.sound = v; if (!v) music.stop() }
     fun setHaptics(v: Boolean) { app.settings.haptics = v }
     fun setSyncHours(v: Int) { app.settings.syncHours = v; SyncScheduler.ensurePeriodic(app) }
     fun setLearningRepo(v: String) { viewModelScope.launch(changes) { repo.reset(learningRepo = v) } }
@@ -45,4 +52,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
     fun showAllRepos() { app.settings.hiddenRepos = emptySet(); PunctumWidget.updateAll(app) }
     fun clearCache() { viewModelScope.launch(changes) { repo.reset() } }
+
+    override fun onCleared() { music.stop() }
 }

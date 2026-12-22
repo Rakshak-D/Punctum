@@ -7,4 +7,7 @@
         <item name="android:windowLayoutInDisplayCutoutMode" tools:targetApi="27">shortEdges</item>
     </style>
     <style name="Theme.Punctum.Link" parent="@android:style/Theme.Translucent.NoTitleBar" />
+    <!-- Rows of a widget are set by the launcher. A variable font there needs Android 9 to be told its weight; before that it would come out at its thinnest. -->
+    <style name="WidgetWords"><item name="android:fontFamily">sans-serif-medium</item></style>
+    <style name="WidgetCode"><item name="android:fontFamily">monospace</item></style>
 </resources>

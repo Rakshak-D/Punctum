@@ -2,380 +2,186 @@ package io.activitytape.widget.widget
 
 import android.content.Context
 import android.graphics.*
-import androidx.core.graphics.createBitmap
-import io.activitytape.widget.R
 import io.activitytape.widget.domain.*
-import java.time.Instant
-import java.time.LocalDate
+import io.activitytape.widget.domain.Point
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.*
 
-/** Widget compositions. Chosen from the size the launcher gives us, never from a setting. */
-enum class Kind {
-    /** One row tall: today's number and the tape. */
-    STRIP,
-    /** About 2×2: number over a short tape. */
-    SMALL,
-    /** About 4×2: number and date at the left, the tape at full height on the right. */
-    WIDE,
-    /** About 4×3 and up: number, ledger, 30-day tape and a scrollable list of the day's commits. */
-    TALL;
-
-    companion object { fun of(wDp: Float, hDp: Float) = when { hDp < 92f -> STRIP; wDp < 200f -> SMALL; hDp < 200f -> WIDE; else -> TALL } }
-}
-
-class WidgetModel(
-    val activity: Activity?, val selected: LocalDate, val loading: Boolean, val error: String,
-    val fetchedMs: Long, val nowMs: Long,
-    /** No GitHub account has been chosen yet, so there is nothing to sync. */
-    val needsAccount: Boolean = false,
-) {
-    val today: LocalDate = activity?.today ?: Ist.today(nowMs)
-    val isToday get() = selected == today
-    val count get() = activity?.count(selected) ?: 0
-}
-
-/** Where everything landed, in pixels, so click targets sit exactly over the artwork. */
-class Geo(
-    val kind: Kind, val w: Int, val h: Int, val days: List<LocalDate>, val tape: RectF, val hero: RectF, val sync: RectF?, val list: RectF?,
-    /** Where the ink of every piece of text landed, and of the commit count alone, so tests can prove nothing collides or vanishes. */
-    val texts: List<RectF>, val number: RectF,
-    /** The Disc steps through days with these three controls instead of tape columns. */
-    val prev: RectF? = null, val next: RectF? = null, val home: RectF? = null,
-    val design: Design = Design.TAPE,
-)
-
-/** Alpha masks that the launcher tints. paper: the opaque sheet with real holes; ink and accent: what is printed on it. */
-class Art(val paper: Bitmap, val ink: Bitmap, val accent: Bitmap, val geo: Geo)
-
-private val DATELINE = DateTimeFormatter.ofPattern("EEE d MMM", Locale.ENGLISH)
 private val MONTH = DateTimeFormatter.ofPattern("MMM", Locale.ENGLISH)
-private val HM = DateTimeFormatter.ofPattern("HH:mm", Locale.ENGLISH).withZone(Ist.ZONE)
 
-fun dateline(d: LocalDate): String = d.format(DATELINE).uppercase(Locale.ENGLISH)
-
-class TapeArt(context: Context, private val density: Float, fontScale: Float) {
-    private val rowPx = context.resources.getDimensionPixelSize(R.dimen.commit_row_height)
-    private val screenScale = density / context.resources.displayMetrics.density
-    private val fs = min(fontScale, 1.3f)
-    private val display: Typeface = context.resources.getFont(R.font.fraunces)
-    private val mono: Typeface = context.resources.getFont(R.font.jetbrains_mono)
-    // [density] is lower than the display's when a very large widget is drawn at reduced resolution, so scale the system's pixel radius to match.
-    private val radius = if (android.os.Build.VERSION.SDK_INT >= 31) context.resources.getDimension(android.R.dimen.system_app_widget_background_radius) * (density / context.resources.displayMetrics.density) else 24f * density
-
-    private fun dp(v: Float) = v * density
-    private fun sp(v: Float) = v * density * fs
-    private val SOFT = Color.argb(165, 255, 255, 255)
-    private val FAINT = Color.argb(62, 255, 255, 255)
-
-    private fun type(size: Float, face: Typeface, align: Paint.Align = Paint.Align.LEFT, spacing: Float = 0f, variation: String? = null, color: Int = Color.WHITE) =
-        Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
-            this.color = color; textSize = size; typeface = face; textAlign = align; letterSpacing = spacing
-            if (variation != null) fontVariationSettings = variation
-        }
-
-    private fun caps(size: Float, align: Paint.Align = Paint.Align.LEFT, color: Int = SOFT) = type(sp(size), mono, align, 0.09f, color = color)
+/**
+ * The last weeks as a punched tape. Its holes are real: they are cut out of the sheet, and the wallpaper is what is seen
+ * through them. The column being read is plugged with ink, and a day's point carries the spot colour.
+ */
+class TapeArt(private val context: Context, private val density: Float, private val fontScale: Float) {
 
     fun render(kind: Kind, wDp: Float, hDp: Float, m: WidgetModel): Art {
-        val w = (wDp * density).roundToInt().coerceAtLeast(8); val h = (hDp * density).roundToInt().coerceAtLeast(8)
-        val paper = createBitmap(w, h, Bitmap.Config.ALPHA_8)
-        val ink = createBitmap(w, h, Bitmap.Config.ALPHA_8)
-        val accent = createBitmap(w, h, Bitmap.Config.ALPHA_8)
-        val cp = Canvas(paper); val ci = Canvas(ink); val ca = Canvas(accent)
-        cp.drawRoundRect(0f, 0f, w.toFloat(), h.toFloat(), radius, radius, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE })
-        val punch = Paint(Paint.ANTI_ALIAS_FLAG).apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.CLEAR) }
-
-        val texts = ArrayList<RectF>()
-        fun Canvas.text(s: String, x: Float, y: Float, p: Paint): RectF {
-            val b = Rect(); p.getTextBounds(s, 0, s.length, b)
-            val left = when (requireNotNull(p.textAlign)) { Paint.Align.LEFT -> x; Paint.Align.CENTER -> x - p.measureText(s) / 2; Paint.Align.RIGHT -> x - p.measureText(s) }
-            drawText(s, x, y, p)
-            return RectF(left + b.left, y + b.top, left + b.right, y + b.bottom).also { if (s.isNotEmpty()) texts += it }
-        }
-
-        val a = m.activity; val noData = a == null
-        val pad = dp(if (kind == Kind.SMALL || kind == Kind.STRIP) 13f else 16f)
-        val axisH = dp(13f)
-        val W = w.toFloat(); val H = h.toFloat()
+        val p = Plate(context, density, fontScale, wDp, hDp); p.sheet()
+        val W = p.W; val H = p.H; val a = m.activity
+        fun dp(v: Float) = p.dp(v)
+        val pad = dp(if (kind == Kind.SMALL || kind == Kind.STRIP) 14f else 17f)
+        val axisH = p.sp(15f)
 
         // ---------- geometry per composition ----------
-        val leftZone = when (kind) { Kind.STRIP -> W * 0.27f; Kind.WIDE -> min(dp(112f), W * 0.32f); else -> 0f }
-        val tapeL = pad + (if (leftZone > 0) leftZone + dp(8f) else 0f)
+        val leftZone = when (kind) { Kind.STRIP -> W * 0.25f; Kind.WIDE -> min(dp(112f), W * 0.32f); else -> 0f }
+        val tapeL = pad + (if (leftZone > 0) leftZone + dp(10f) else 0f)
         val tapeR = W - pad
-        val headerTall = dp(104f)
         val earlier = kind == Kind.TALL && a?.isQuiet(m.selected) == true && a.latestBefore(m.selected, 1).isNotEmpty()
-        // Below this a small widget has no room for the month axis or a label under the number.
-        val squat = kind == Kind.SMALL && H < dp(150f)
+        val squat = kind == Kind.SMALL && H < dp(150f)       // no room for a month axis or a label under the number
         val tape = when (kind) {
             Kind.STRIP -> RectF(tapeL, pad, tapeR, H - pad)
-            Kind.WIDE -> RectF(tapeL, pad, tapeR, H - pad - axisH)
-            Kind.SMALL -> {
-                val th = if (squat) min(dp(40f), H * 0.28f) else dp(40f)
-                val b = if (squat) H - pad else H - pad - axisH + dp(2f)
-                RectF(tapeL, b - th, tapeR, b)
-            }
-            // The shortest tall widgets get a shorter tape, so it and its axis stay on the sheet.
-            Kind.TALL -> { val top = pad + headerTall + dp(8f); RectF(tapeL, top, tapeR, top + min(dp(if (earlier) 61f else 76f), H - top - axisH - dp(6f))) }
+            Kind.WIDE -> RectF(tapeL, pad + dp(2f), tapeR, H - pad - axisH)
+            Kind.SMALL -> { val b = if (squat) H - pad else H - pad - axisH + dp(2f); RectF(tapeL, b - (if (squat) min(dp(40f), H * 0.28f) else dp(42f)), tapeR, b) }
+            Kind.TALL -> { val top = pad + dp(108f); RectF(tapeL, top, tapeR, top + min(dp(if (earlier) 61f else 76f), H - top - axisH - dp(6f))) }
         }
-        val cols = min(30, max(10, (tape.width() / dp(8.5f)).toInt()))
-        // Keep the selected column on the paper even after a resize.
-        val end = minOf(m.today, m.selected.plusDays(cols - 1L))
+        val cols = min(WIDGET_HISTORY, max(10, (tape.width() / dp(8.5f)).toInt()))
+        val end = minOf(m.today, m.selected.plusDays(cols - 1L))      // the selected column stays on the paper even after a resize
         val days = (cols - 1 downTo 0).map { end.minusDays(it.toLong()) }
         val colW = tape.width() / cols; val rowH = tape.height() / TRACKS
         fun cx(i: Int) = tape.left + colW * (i + 0.5f)
         fun cy(t: Int) = tape.top + rowH * (t + 0.5f)
         val unit = min(colW, rowH)
+        fun size(n: Int) = unit * (0.26f + 0.16f * min(1f, (n - 1) / 3f))
 
         // ---------- the tape ----------
-        val dimple = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = FAINT }
-        // A hairline rim in the ink colour keeps every hole legible when the wallpaper behind it happens to match the paper.
-        val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = dp(1f); color = Color.argb(95, 255, 255, 255) }
-        val weekend = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(115, 255, 255, 255) }
-        val notch = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = max(dp(1f), 1f); color = Color.argb(150, 255, 255, 255) }
-        val dashed = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = max(dp(1f), 1f); color = Color.argb(90, 255, 255, 255); pathEffect = DashPathEffect(floatArrayOf(dp(2f), dp(3f)), 0f) }
+        val sheet = p.on(Layer.SHEET); val ink = p.on(Layer.INK)
+        // Keeps a hole legible when the wallpaper behind it matches the paper. It runs round the outside, so the hole stays open however small it is.
+        val rimW = min(dp(1f), unit * 0.14f); val rim = p.pen(rimW, 0.55f)
+        val fine = p.fill(0.36f); val solid = p.fill()
+        val sel = days.indexOf(m.selected)
         for (i in 0 until cols) {
             val d = days[i]
-            // Round marks register weekends, and a notch at both edges marks each Monday, so weeks can be counted without any text.
-            if (d.dayOfWeek.value >= 6) ci.drawCircle(cx(i), tape.top - dp(2.5f), min(colW * 0.26f, dp(1f)), weekend)
-            if (d.dayOfWeek.value == 1) { val x = tape.left + colW * i
-                ci.drawLine(x, tape.top - dp(4f), x, tape.top - dp(1f), notch); ci.drawLine(x, tape.bottom + dp(1f), x, tape.bottom + dp(4f), notch) }
-            // A day that has not been read yet is a dashed strip, never a run of empty dimples: unread is not the same as quiet.
-            if (a == null || (!a.known(d) && a.count(d) == 0)) { ci.drawLine(cx(i), tape.top + rowH * 0.3f, cx(i), tape.bottom - rowH * 0.3f, dashed); continue }
+            if (d.dayOfWeek.value >= 6) ink.drawCircle(cx(i), tape.top - dp(3f), min(colW * 0.26f, dp(1.1f)), p.fill(0.6f))
+            if (d.dayOfWeek.value == 1) { val x = tape.left + colW * i; val notch = p.pen(dp(1f), 0.7f); ink.drawLine(x, tape.top - dp(4.5f), x, tape.top - dp(1.5f), notch); ink.drawLine(x, tape.bottom + dp(1.5f), x, tape.bottom + dp(4.5f), notch) }
+            // A day that has not been read yet is a dashed strip, never a run of empty pricks: unread is not the same as quiet.
+            if (a == null || (!a.known(d) && a.count(d) == 0)) { ink.drawLine(cx(i), tape.top + rowH * 0.3f, cx(i), tape.bottom - rowH * 0.3f, p.pen(dp(1f), 0.42f).apply { pathEffect = DashPathEffect(floatArrayOf(dp(2f), dp(3.4f)), 0f) }); continue }
             val day = a.day(d)
             for (t in 0 until TRACKS) {
-                val n = day.perTrack[t]
-                if (n > 0) {
-                    val r = unit * (0.24f + 0.16f * min(1f, (n - 1) / 3f))
-                    cp.drawCircle(cx(i), cy(t), r, punch); ci.drawCircle(cx(i), cy(t), r, rim)
-                }
-                else ci.drawCircle(cx(i), cy(t), max(dp(0.7f), unit * 0.07f), dimple)
+                val n = day.perTrack[t]; val y = cy(t)
+                if (n == 0) { ink.drawCircle(cx(i), y, if (i == sel) max(dp(1.1f), unit * 0.13f) else max(dp(0.7f), unit * 0.07f), if (i == sel) solid else fine); continue }
+                if (i == sel) ink.drawCircle(cx(i), y, size(n) + dp(0.5f), solid)
+                else { sheet.drawCircle(cx(i), y, size(n), p.punch); ink.drawCircle(cx(i), y, min(size(n), unit * 0.5f - rimW) + rimW / 2, rim) }
+            }
+            m.points[d]?.let { pt ->
+                val y = cy(trackOf(Ist.hour(pt.epochMs))); val r = max(unit * 0.42f, dp(2f))
+                ink.drawCircle(cx(i), y, r + dp(0.6f), solid); p.on(Layer.SPOT).drawCircle(cx(i), y, r * 0.62f, solid)
             }
         }
-        val sel = days.indexOf(m.selected)
-        if (sel >= 0) {
-            // The column being read (see ui/Reader.kt): its holes fill with the accent, the feed hole engages, and two pawls close on it.
-            val read = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
-            val dayRead = a?.day(days[sel])
-            if (a != null && (a.known(m.selected) || m.count > 0)) for (t in 0 until TRACKS) {
-                val n = dayRead?.perTrack?.get(t) ?: 0
-                ca.drawCircle(cx(sel), cy(t), if (n > 0) unit * (0.24f + 0.16f * min(1f, (n - 1) / 3f)) else max(dp(1f), unit * 0.13f), read)
-            }
-            val ph = dp(4f); val half = ph * 0.78f; val gap = dp(1.5f)
-            ca.drawPath(Path().apply { moveTo(cx(sel), tape.top - gap); lineTo(cx(sel) - half, tape.top - gap - ph); lineTo(cx(sel) + half, tape.top - gap - ph); close() }, read)
-            ca.drawPath(Path().apply { moveTo(cx(sel), tape.bottom + gap); lineTo(cx(sel) - half, tape.bottom + gap + ph); lineTo(cx(sel) + half, tape.bottom + gap + ph); close() }, read)
+        if (sel >= 0) {      // two pawls close on the column being read
+            val ph = dp(4.4f); val half = ph * 0.8f; val gap = dp(1.6f)
+            for ((edge, dir) in listOf(tape.top - gap to -1f, tape.bottom + gap to 1f))
+                ink.drawPath(Path().apply { moveTo(cx(sel), edge); lineTo(cx(sel) - half, edge + dir * ph); lineTo(cx(sel) + half, edge + dir * ph); close() }, solid)
         }
-        val ti = days.indexOf(m.today)
-        if (ti >= 0 && !m.isToday) {   // reading an earlier day: today keeps a solid tick, so the present is never lost
-            val x = cx(ti); val th = dp(3.5f)
-            ci.drawPath(Path().apply { moveTo(x, tape.bottom + dp(1.5f)); lineTo(x - th, tape.bottom + dp(1.5f) + th * 1.5f); lineTo(x + th, tape.bottom + dp(1.5f) + th * 1.5f); close() }, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE })
+        a?.latest?.let { c ->      // a commit under three hours old still has a ring round it
+            val i = days.indexOf(c.day)
+            if (i >= 0 && m.nowMs - c.epochMs in 0 until 3 * 3_600_000L) ink.drawCircle(cx(i), cy(trackOf(c.hour)), unit * 0.70f, p.pen(dp(1.2f)))
         }
-        a?.latest?.let { c ->   // a fresh commit (under three hours old) glows
-            val di = days.indexOf(c.day)
-            if (di >= 0 && m.nowMs - c.epochMs in 0 until 3 * 3_600_000L)
-                ca.drawCircle(cx(di), cy(trackOf(c.hour)), unit * 0.64f, Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = Color.WHITE; strokeWidth = dp(1.2f) })
-        }
-        if (kind != Kind.STRIP && !squat) {      // month ticks under the tape
-            val lp = caps(8f, color = Color.argb(140, 255, 255, 255))
-            // Month starts become ticks; the oldest column is labelled only if it does not crowd the first month tick.
+        if (kind != Kind.STRIP && !squat) {
+            val endText = if (m.isToday || a == null) "Today" else "Today ${a.countLabel(m.today)}"
+            val lp = p.type(11f, 560, 0.92f); val ep = p.type(11f, if (m.isToday) 560 else 720, 0.96f, Paint.Align.RIGHT)
+            val base = tape.bottom + p.sp(14f); val room = tape.right - ep.measureText(endText) - dp(10f)
             val ticks = ArrayList<Pair<Float, String>>()
-            for (i in 0 until cols) {
-                val d = days[i]
-                if (d.dayOfMonth == 1) ticks += (tape.left + colW * i) to d.format(MONTH).uppercase()
-                else if (i == 0) ticks += tape.left to "${d.dayOfMonth} ${d.format(MONTH).uppercase()}"
-            }
+            for (i in 0 until cols) { val d = days[i]; if (d.dayOfMonth == 1) ticks += (tape.left + colW * i) to d.format(MONTH) else if (i == 0) ticks += tape.left to "${d.dayOfMonth} ${d.format(MONTH)}" }
             if (ticks.size > 1 && ticks[1].first - ticks[0].first < dp(64f) && days[0].dayOfMonth != 1) ticks.removeAt(0)
-            val reading = sel >= 0 && !m.isToday
-            val endText = if (reading) "TODAY ${a?.countLabel(m.today) ?: "—"}" else "TODAY"
-            val endPaint = caps(8f, Paint.Align.RIGHT, if (reading) Color.WHITE else Color.argb(140, 255, 255, 255))
-            // Month labels give way to the right-hand label, whatever its width.
-            val room = tape.right - endPaint.measureText(endText) - dp(10f)
-            for ((x, label) in ticks) if (x + lp.measureText(label) <= room) ci.text(label, x, tape.bottom + dp(12f), lp)
-            ci.text(endText, tape.right, tape.bottom + dp(12f), endPaint)
+            for ((x, label) in ticks) if (x + lp.measureText(label) <= room) p.text(Layer.INK, label, x, base, lp)
+            p.text(Layer.INK, endText, tape.right, base, ep)
         }
 
-        // ---------- the number ----------
-        val count = m.count
-        var number = RectF()
-        val numText = a?.countLabel(m.selected) ?: "—"
-        fun numeral(x: Float, top: Float, bottom: Float, maxW: Float): RectF {
-            val weight = if (noData || count == 0) 300 else 560
-            val p = type(1f, display, variation = "'wght' $weight, 'opsz' 144, 'SOFT' 100, 'WONK' 0")
-            var size = (bottom - top) / 0.70f
-            p.textSize = size
-            val b = Rect(); p.getTextBounds(numText, 0, numText.length, b)
-            if (b.width() > maxW) { size *= maxW / b.width(); p.textSize = size; p.getTextBounds(numText, 0, numText.length, b) }
-            number = ci.text(numText, x - b.left, bottom, p)
-            return RectF(x - dp(4f), bottom - b.height() - dp(6f), x + b.width() + dp(10f), bottom + dp(6f))
+        // ---------- words, number and controls ----------
+        val word = when { m.needsAccount -> "no account"; a == null -> "not read yet"; !a.known(m.selected) -> "so far"; m.label == "1" -> "commit"; else -> "commits" }
+        fun date(baseline: Float, maxW: Float, x: Float = pad) {
+            val t = p.type(13f, 640)
+            val s = listOf(if (m.isToday) "Today" else dateline(m.selected), "${m.selected.dayOfMonth} ${m.selected.format(MONTH)}").firstOrNull { t.measureText(it) <= maxW } ?: return
+            p.text(Layer.INK, s, x, baseline, t)
         }
-        val commitUnit = if (numText == "1") "COMMIT" else "COMMITS"
-        val unitLabel = if (m.needsAccount) "NO ACCOUNT" else if (noData) "NO DATA YET" else if (!a.known(m.selected)) "INCOMPLETE" else if (m.isToday) "$commitUnit TODAY" else commitUnit
-        /** The long date ("TUE 15 DEC") when it fits in [maxW], otherwise just "15 DEC". */
-        fun fittedDate(paint: Paint, maxW: Float): String {
-            val full = dateline(m.selected)
-            return if (paint.measureText(full) <= maxW) full else "${m.selected.dayOfMonth} ${m.selected.format(MONTH).uppercase()}"
-        }
-        /** Shrinks [paint] until [s] is no wider than [maxW]. */
-        fun fit(paint: Paint, s: String, maxW: Float) = paint.apply { val tw = measureText(s); if (tw > maxW && tw > 0) textSize *= maxW / tw }
-        /** The date, when what is left of the line holds it. A status word takes precedence over it. */
-        fun date(baseline: Float, maxW: Float) {
-            val p = caps(9f); val s = fittedDate(p, maxW)
-            if (p.measureText(s) <= maxW) {
-                if (m.isToday) ci.text(s, pad, baseline, p)
-                else ca.text(s, pad, baseline, p.apply { color = Color.WHITE })
-            }
+        fun syncWidth(always: Boolean) = m.status(always).let { if (it.isEmpty()) 0f else p.type(12f).measureText(it) + dp(6f) } + dp(16f)
+        /** The refresh glyph, and its word when there is one. Its touch area reaches the nearest edges. */
+        fun sync(x: Float, baseline: Float, right: Boolean, always: Boolean, maxW: Float, bare: Boolean = false): RectF {
+            val said = if (bare) "" else m.status(always); val g = dp(16f); val y = baseline - p.sp(4.4f)
+            val t = p.fit(p.type(12f, if (m.wrong || m.stale) 720 else 560, align = if (right) Paint.Align.RIGHT else Paint.Align.LEFT), said, max(dp(12f), maxW - g - dp(6f)))
+            val tw = if (said.isEmpty()) 0f else t.measureText(said) + dp(6f)
+            val gx = if (right) x - tw - g / 2 else x + g / 2
+            if (said.isNotEmpty()) p.text(Layer.INK, said, if (right) x else x + g + dp(6f), baseline, t)
+            p.refresh(Layer.INK, gx, y, g, m.loading)
+            return if (right) RectF(max(0f, gx - g / 2 - dp(14f)), max(0f, y - dp(24f)), min(W, x + pad), y + dp(24f)) else RectF(0f, y - dp(17f), min(W, x + g + tw + dp(14f)), min(H, y + dp(24f)))
         }
 
-        // ---------- the sync control ----------
-        /** The label under the big number, shortened to fit a narrow column: "COMMITS TODAY" drops a word before it shrinks. */
-        fun unit(baseline: Float, size: Float, maxW: Float) {
-            val word = if (caps(size).measureText(unitLabel) <= maxW || !m.isToday || noData) unitLabel else "TODAY"
-            ci.text(word, pad, baseline, fit(caps(size), word, maxW))
-        }
-        fun syncText() = when {
-            m.loading -> "SYNCING"
-            m.needsAccount -> "SET UP"
-            noData && m.error.isNotEmpty() -> "RETRY"
-            noData -> "LOAD"
-            m.error.isNotEmpty() -> "RETRY"
-            a.snapshot.partial -> "PARTIAL"
-            // Numbers from an earlier day say so, so an old widget never passes for a fresh one.
-            else -> whenLabel(Ist.day(m.fetchedMs), m.today).let { d -> (if (d.isEmpty()) "" else "$d ") + HM.format(Instant.ofEpochMilli(m.fetchedMs)) }
-        }
-        val stale = !noData && Ist.day(m.fetchedMs) != m.today
-        fun syncLabel(iconOnly: Boolean) = if (iconOnly && !(m.loading || m.error.isNotEmpty() || noData || stale)) "" else syncText()
-        /** How much of a line the sync control takes: its icon, plus the gap and word when it shows one. */
-        fun syncWidth(iconOnly: Boolean) = syncLabel(iconOnly).let { if (it.isEmpty()) 0f else caps(9.5f).measureText(it) + dp(6f) } + dp(10f)
-        fun sync(x: Float, baseline: Float, right: Boolean, iconOnly: Boolean = false, maxW: Float = Float.MAX_VALUE): RectF {
-            val label = syncLabel(iconOnly); val warn = !m.loading && (m.error.isNotEmpty() || noData)
-            val ic = dp(10f)
-            val lp = fit(caps(9.5f, if (right) Paint.Align.RIGHT else Paint.Align.LEFT, if (warn) Color.WHITE else SOFT), label, maxW - ic - dp(6f))
-            val tw = lp.measureText(label)
-            val textX = if (right) x else x + ic + dp(6f)
-            (if (warn) ca else ci).text(label, textX, baseline, lp)
-            val iconCx = if (right) x - tw - dp(6f) - ic / 2 else x + ic / 2
-            if (!m.loading) drawRefresh(ca, iconCx, baseline - dp(3.4f), ic / 2)
-            val left = if (right) iconCx - ic / 2 - dp(14f) else x - dp(10f)
-            val rgt = if (right) x + dp(12f) else textX + tw + dp(14f)
-            return RectF(max(0f, left), max(0f, baseline - dp(22f)), min(W, rgt), baseline + dp(11f))
-        }
-
-        var hero: RectF; var syncRect: RectF? = null; var list: RectF? = null
+        var number: RectF; var hero: RectF; var syncRect: RectF? = null; var list: RectF? = null
         when (kind) {
             Kind.STRIP -> {
-                val day = if (m.isToday) "TODAY" else "${m.selected.dayOfMonth} ${m.selected.format(MONTH).uppercase()}"
-                ci.text(day, pad, pad + sp(8f), fit(caps(7.5f), day, leftZone + dp(4f)))
-                val top = pad + sp(13f)
-                numeral(pad, top, max(H - pad, top + dp(12f)), leftZone - dp(4f))
+                val t = p.type(11f, 620); val said = m.status().ifEmpty { if (m.isToday) "Today" else "${m.selected.dayOfMonth} ${m.selected.format(MONTH)}" }
+                p.text(Layer.INK, said, pad, pad + p.sp(8f), p.fit(t, said, leftZone))
+                val top = pad + p.sp(14f); number = p.number(Layer.INK, m.label, pad, top, max(dp(12f), H - pad - top), leftZone)
                 hero = RectF(0f, 0f, tapeL - dp(4f), H)
             }
             Kind.SMALL -> {
-                val base = pad + sp(9f)
-                val narrow = W < dp(150f)
-                date(base, W - 2 * pad - syncWidth(narrow) - dp(16f))
-                syncRect = sync(W - pad, base, true, iconOnly = narrow)
-                if (squat) {
-                    // The label moves beside the number, if there is room for it at all.
-                    val numBottom = tape.top - dp(8f)
-                    numeral(pad, base + dp(6f), numBottom, W * 0.56f)
-                    val word = if (noData) "NO DATA" else if (!a.known(m.selected)) "INCOMPLETE" else commitUnit
-                    val lp = caps(8f); val x = number.right + dp(8f)
-                    if (x + lp.measureText(word) <= W - pad) ci.text(word, x, numBottom, lp)
+                val base = pad + p.sp(10f)
+                val bottom = if (squat) tape.top - dp(9f) else tape.top - p.sp(12f) - dp(12f)
+                val t = p.type(12.5f, 600)
+                if (squat && bottom - base - dp(9f) < dp(22f)) {
+                    // Too low for a line above the figure: the figure takes the whole height and the words stand beside it.
+                    number = p.number(Layer.INK, m.label, pad, pad, bottom - pad, W * 0.46f)
+                    syncRect = sync(W - pad, base, true, false, 0f, bare = true)
+                    val x = number.right + dp(9f)
+                    date(base, W - pad - dp(26f) - x, x)
+                    listOf(m.status(), word).firstOrNull { it.isNotEmpty() && t.measureText(it) <= W - pad - x }?.let { p.text(Layer.INK, it, x, bottom, t) }
+                    hero = RectF(0f, 0f, syncRect.left, tape.top - dp(4f))
                 } else {
-                    val numBottom = tape.top - dp(24f)
-                    numeral(pad, base + dp(8f), numBottom, W * 0.56f)
-                    ci.text(unitLabel, pad, numBottom + dp(13f), fit(caps(8f), unitLabel, W - 2 * pad))
+                    date(base, W - 2 * pad - syncWidth(false) - dp(12f))
+                    syncRect = sync(W - pad, base, true, false, W * 0.6f)
+                    number = p.number(Layer.INK, m.label, pad, base + dp(9f), bottom - base - dp(9f), W * 0.62f)
+                    if (squat) { if (number.right + dp(8f) + t.measureText(word) <= W - pad) p.text(Layer.INK, word, number.right + dp(8f), bottom, t) }
+                    else p.text(Layer.INK, word, pad, bottom + p.sp(14f), p.fit(t, word, W - 2 * pad))
+                    hero = RectF(0f, syncRect.bottom, W, tape.top - dp(4f))
                 }
-                hero = RectF(0f, syncRect.bottom, W, tape.top - dp(4f))
             }
             Kind.WIDE -> {
-                val base = pad + sp(9f)
-                // Short widgets move sync up beside the date as a bare icon so the numeral gets the room.
-                val compact = H < dp(150f)
-                date(base, if (compact) leftZone - syncWidth(true) - dp(14f) else leftZone)
-                val numBottom = if (compact) H - pad - dp(15f) else H - pad - dp(40f)
-                numeral(pad, base + dp(10f), numBottom, leftZone)
-                unit(numBottom + dp(14f), 8f, leftZone)
-                if (compact) {
-                    syncRect = sync(pad + leftZone, base, true, iconOnly = true, maxW = leftZone)
-                    hero = RectF(0f, syncRect.bottom, tapeL - dp(4f), H)
-                } else {
-                    syncRect = sync(pad, numBottom + dp(31f), false, maxW = leftZone)
-                    hero = RectF(0f, 0f, tapeL - dp(4f), syncRect.top)
-                }
+                val base = pad + p.sp(10f); date(base, leftZone)
+                val low = H < dp(130f)                 // too low for a line of its own, so refresh becomes a bare glyph by the word
+                val foot = H - pad
+                val wordBase = if (low) foot else foot - p.sp(22f)
+                val top = base + dp(9f); number = p.number(Layer.INK, m.label, pad, top, max(dp(14f), wordBase - p.sp(14f) - top), leftZone)
+                val t = p.type(12.5f, 600)
+                if (low) { p.text(Layer.INK, word, pad, wordBase, p.fit(t, word, leftZone - dp(22f))); syncRect = RectF(pad + leftZone - dp(34f), H - dp(44f), tapeL - dp(2f), H); p.refresh(Layer.INK, pad + leftZone - dp(9f), wordBase - p.sp(4.4f), dp(16f), m.loading) }
+                else { p.text(Layer.INK, word, pad, wordBase, p.fit(t, word, leftZone)); syncRect = sync(pad, foot, false, true, leftZone) }
+                hero = RectF(0f, 0f, tapeL - dp(4f), syncRect.top)
             }
             Kind.TALL -> {
-                val base = pad + sp(9.5f)
-                date(base, W - 2 * pad - syncWidth(false) - dp(12f))
-                syncRect = sync(W - pad, base, true)
-                val top = base + dp(8f); val numBottom = tape.top - dp(26f)
-                numeral(pad, top, numBottom, W * 0.34f)
-                val rx = W - pad
-                val gap = (numBottom + dp(14f) - top) / 3f
-                val rows = if (a == null || m.isToday) ledger(a) else {
-                    val day = a.day(m.selected)
-                    val known = a.known(m.selected)
-                    fun reading(n: Int) = if (known) "$n" else if (n > 0) "$n+" else "—"
-                    listOf(Row("TODAY", a.countLabel(m.today)),
-                        Row("REPOS", reading(day.commits.distinctBy { it.repo }.size)),
-                        Row("TRACKS", reading(day.mask.countOneBits())))
+                val base = pad + p.sp(10f)
+                date(base, W - 2 * pad - syncWidth(true) - dp(12f)); syncRect = sync(W - pad, base, true, true, W * 0.6f)
+                val top = base + dp(14f); val wordBase = tape.top - dp(14f)
+                number = p.number(Layer.INK, m.label, pad, top, wordBase - p.sp(15f) - top, W * 0.36f)
+                p.text(Layer.INK, word, pad, wordBase, p.fit(p.type(12.5f, 600), word, W * 0.36f))
+                // Beside the number: the point of the day once there is one, and the longer view until then.
+                val lx = pad + W * 0.40f; val rx = W - pad
+                val pt = m.point
+                if (pt != null) {
+                    p.text(Layer.INK, if (m.isToday) "The point" else "The point then", lx, top + p.sp(9f), p.type(12f, 560, 0.94f))
+                    p.paragraph(Layer.INK, pt.message.ifEmpty { "(no message)" }, RectF(lx, top + p.sp(14f), rx, tape.top - dp(9f)), p.type(16f, 740), 3)
+                } else {
+                    val rows = view(a, m); val gap = (wordBase - top) / 3f
+                    val lab = p.type(13f, 540, 0.94f); val vp = p.type(16f, 740, align = Paint.Align.RIGHT)
+                    val shrink = min(1f, rows.minOf { (rx - lx - dp(8f)) / (lab.measureText(it.first) + vp.measureText(it.second)) }); lab.textSize *= shrink; vp.textSize *= shrink
+                    rows.forEachIndexed { i, (l, v) -> val y = top + gap * (i + 1) - (gap - p.sp(12f)) / 2; p.text(Layer.INK, l, lx, y, lab); p.text(Layer.INK, v, rx, y, vp) }
                 }
-                val lab = caps(8.5f)
-                val vp = type(sp(15f), display, Paint.Align.RIGHT, variation = "'wght' 480, 'opsz' 24, 'SOFT' 100, 'WONK' 0")
-                val dpct = type(sp(9.5f), mono, Paint.Align.RIGHT)
-                // The ledger starts half way across. On narrow widgets it moves left, then gives up the percentage, then shrinks.
-                val minX = pad + W * 0.34f + dp(8f)
-                fun reserve(r: Row, delta: Boolean) = if (delta && r.delta != null) max(dp(40f), dpct.measureText(r.delta) + dp(6f)) else 0f
-                fun room(delta: Boolean) = rows.minOf { (rx - minX - dp(6f) - reserve(it, delta)) / (lab.measureText(it.label) + vp.measureText(it.value)) }
-                val withDelta = room(true) >= 1f
-                val shrink = min(1f, room(withDelta))
-                lab.textSize *= shrink; vp.textSize *= shrink
-                val lx = max(minX, min(W * 0.50f, rx - rows.maxOf { lab.measureText(it.label) + dp(6f) + vp.measureText(it.value) + reserve(it, withDelta) }))
-                unit(numBottom + dp(14f), 8.5f, lx - pad - dp(6f))
-                rows.forEachIndexed { i, r ->
-                    val y = top + gap * (i + 0.74f)
-                    ci.text(r.label, lx, y, lab)
-                    val right = rx - reserve(r, withDelta)
-                    ci.text(r.value, right, y, vp)
-                    if (withDelta) r.delta?.let { ca.text(it, rx, y, dpct) }
-                    var dx = lx + lab.measureText(r.label) + dp(6f); val stop = right - vp.measureText(r.value) - dp(6f)
-                    val dot = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = FAINT }
-                    while (dx < stop) { ci.drawCircle(dx, y - dp(2f), dp(0.7f), dot); dx += dp(4f) }
-                }
-                // Match the XML row in display pixels, even when masks use reduced resolution.
-                val start = ((tape.bottom + axisH + dp(if (earlier) 25f else 10f)) / screenScale).roundToInt()
-                val room = (H / screenScale).roundToInt() - start - (pad / screenScale).roundToInt()
-                val rowsHeight = room / rowPx * rowPx
-                if (rowsHeight > 0) {
-                    if (earlier) ca.text("EARLIER COMMITS", pad, tape.bottom + axisH + dp(18f), caps(8.5f, color = Color.WHITE))
-                    val y = start + (room - rowsHeight) / 2
-                    list = RectF(pad - dp(4f), y * screenScale, W - pad + dp(4f), (y + rowsHeight) * screenScale)
-                }
+                val under = tape.bottom + axisH + dp(if (earlier) 26f else 10f)
+                list = p.rows(under, pad)
+                if (earlier && list != null) p.text(Layer.INK, "Before that", pad, tape.bottom + axisH + dp(20f), p.type(13f, 700))
                 hero = RectF(0f, syncRect.bottom, lx - dp(8f), tape.top - dp(6f))
             }
         }
-        return Art(paper, ink, accent, Geo(kind, w, h, days, tape, hero, syncRect, list, texts, number))
+        return p.art(Geo(kind, Design.TAPE, p.w, p.h, days, tape, hero, syncRect, list, p.texts, number, spin = p.spin))
     }
 
-    private class Row(val label: String, val value: String, val delta: String? = null)
-
-    private fun ledger(a: Activity?): List<Row> {
-        if (a == null || !a.known(a.today)) return listOf(Row("7 DAYS", "—"), Row("30 DAYS", "—"), Row("STREAK", "—"))
-        val wk = a.week
-        val d = wk.percent?.let { (if (it >= 0) "+" else "−") + abs(it) + "%" }
-        val s = a.streak
-        return listOf(
-            Row("7 DAYS", if (a.covers(7)) wk.thisWeek.toString() else "—", d),
-            Row(if (a.covers(30)) "30 DAYS" else "${a.coverageDays} DAYS", a.sum(min(30, a.coverageDays)).toString()),
-            Row("STREAK", if (s.current == 0) "0d" else "${s.current}d${if (s.capped) "+" else ""}"),
-        )
-    }
-
-    private fun drawRefresh(c: Canvas, cx: Float, cy: Float, r: Float) {
-        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = Color.WHITE; strokeWidth = dp(1.4f); strokeCap = Paint.Cap.ROUND }
-        c.drawArc(RectF(cx - r, cy - r, cx + r, cy + r), -60f, 290f, false, p)
-        val ang = Math.toRadians(230.0); val ex = cx + r * cos(ang).toFloat(); val ey = cy + r * sin(ang).toFloat()
-        val path = Path().apply { moveTo(ex - dp(3.2f), ey - dp(0.6f)); lineTo(ex + dp(1.2f), ey - dp(3.4f)); lineTo(ex + dp(1.8f), ey + dp(1.6f)); close() }
-        c.drawPath(path, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE })
+    private fun view(a: Activity?, m: WidgetModel): List<Pair<String, String>> = when {
+        a == null || !a.known(a.today) -> listOf("7 days" to "—", "30 days" to "—", "In a row" to "—")
+        !m.isToday -> {
+            val day = a.day(m.selected); val known = a.known(m.selected)
+            fun reading(n: Int) = if (known) "$n" else if (n > 0) "$n+" else "—"
+            listOf("Today" to a.countLabel(m.today), "Repositories" to reading(day.commits.distinctBy { it.repo }.size), "Watches" to reading(day.mask.countOneBits()))
+        }
+        else -> a.streak.let { s -> listOf("7 days" to (if (a.covers(7)) a.week.thisWeek.toString() else "—"), (if (a.covers(30)) "30 days" else dayCount(a.coverageDays)) to a.sum(min(30, a.coverageDays)).toString(),
+            "In a row" to "${s.current}${if (s.capped) "+" else ""}") }
     }
 }

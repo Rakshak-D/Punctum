@@ -32,7 +32,7 @@ The signing secrets (`PUNCTUM_KEYSTORE_B64`, `PUNCTUM_KEYSTORE_PASSWORD`, `PUNCT
 
 ## Making a release
 
-1. Set the public name and increment the Android code in `app/build.gradle`. Match the APK identity check in `.github/workflows/build.yml` and update `CHANGELOG.md`. For 1.0.1 (19), test an in-place upgrade from 1.0.0 (18). Keep both stable releases. Development builds ended at 2.5.0 (17). Only the code controls Android upgrade order.
+1. Set the public name and increment the Android code in `app/build.gradle`. Match the APK identity check in `.github/workflows/build.yml` and update `CHANGELOG.md`. For 3.0.0 (20), test an in-place upgrade from 1.0.1 (19). The name skips 2.x because development builds up to 2.5.0 (17) used it. Only the code controls Android upgrade order.
 2. Merge to `main` through the required checks.
 3. Download `Punctum-signed-APK` from the `main` run.
 4. Verify: `apksigner verify --print-certs`, `zipalign -c -P 16 4`, the certificate hash above, and `aapt dump badging` for id, version and minSdk. Install it over the previous release on an emulator and confirm the data survives.

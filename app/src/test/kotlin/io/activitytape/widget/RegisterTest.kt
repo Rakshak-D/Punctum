@@ -44,9 +44,10 @@ class RegisterTest {
         assertNull(Activity(s.copy(coverageEnd = today.minusDays(1)), today).week.previous)
     }
 
-    @Test fun previewsOnlyContainRankedCommits() {
-        val recent = Fx.commit(today)
-        assertEquals(listOf(recent), Fx.activity(listOf(recent, Fx.commit(today.minusDays(7)))).repos(7).single().preview)
+    @Test fun repositoriesOnlyCountCommitsInsideTheirWindow() {
+        val recent = Fx.commit(today); val a = Fx.activity(listOf(recent, Fx.commit(today.minusDays(7))))
+        assertEquals(1, a.repos(7).single().count)
+        assertEquals(2, a.repos(8).single().count)
     }
 
     @Test fun changingCourseNeverRecyclesOldProgress() {

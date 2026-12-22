@@ -1,9 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Ember: the designed palette. Android 12+ replaces these with wallpaper-derived tones (values-v31). -->
-    <color name="pt_paper">#F4EEE3</color>
-    <color name="pt_ink">#1C1A16</color>
-    <color name="pt_ink_soft">#99312D27</color>
-    <color name="pt_accent">#B73717</color>
-    <color name="pt_window">#F4EEE3</color>
+    <!-- Stand-ins for the wallpaper's colours below Android 12 (Marigold), and what a widget wears before its first drawing. -->
+    <color name="pt_sheet">#F7A01D</color>
+    <color name="pt_body">#33112F</color>
+    <color name="pt_ink">#33112F</color>
+    <color name="pt_lit">#F7A01D</color>
+    <color name="pt_spot">#FF6A8E</color>
+    <color name="pt_window">#F6EFE6</color>
 </resources>

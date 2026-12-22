@@ -3,172 +3,165 @@ package io.activitytape.widget.ui
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Context
+import android.os.Build
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.*
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import io.activitytape.widget.BuildConfig
+import io.activitytape.widget.MainViewModel
 import io.activitytape.widget.SyncState
+import io.activitytape.widget.art.Stocks
 import io.activitytape.widget.data.Prefs
 import io.activitytape.widget.data.Settings
-import io.activitytape.widget.domain.Snapshot
-import io.activitytape.widget.domain.spokenCount
-import io.activitytape.widget.widget.Palettes
-import io.activitytape.widget.widget.Design
-import io.activitytape.widget.widget.DiscWidget
-import io.activitytape.widget.widget.PunctumWidget
-import androidx.compose.runtime.saveable.rememberSaveable
-import java.time.Instant
-import java.time.format.DateTimeFormatter
-import java.util.Locale
-import io.activitytape.widget.domain.Ist
-
-private val HM = DateTimeFormatter.ofPattern("d MMM, HH:mm", Locale.ENGLISH).withZone(Ist.ZONE)
-
-class SettingsActions(
-    val onLogin: (String) -> Unit, val onTheme: (String) -> Unit, val onPalette: (String) -> Unit, val onHaptics: (Boolean) -> Unit,
-    val onSyncHours: (Int) -> Unit, val onSyncNow: () -> Unit, val onLearningRepo: (String) -> Unit, val onShowAll: () -> Unit, val onClearCache: () -> Unit,
-    val onAbout: () -> Unit = {},
-)
+import io.activitytape.widget.domain.*
+import io.activitytape.widget.widget.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.time.LocalDate
 
 @Composable
-fun SettingsScreen(prefs: Prefs, sync: SyncState, snapshot: Snapshot?, activity: io.activitytape.widget.domain.Activity?, actions: SettingsActions, onClose: () -> Unit, topInset: androidx.compose.ui.unit.Dp, bottomInset: androidx.compose.ui.unit.Dp) {
-    val c = LocalColors.current
-    val ctx = LocalContext.current
-    Column(Modifier.fillMaxSize().padding(top = topInset).clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)).background(c.paper)) {
-        Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 12.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(1f).semantics { heading() }) { Txt("Settings", Type.headline(30.sp)) }
-            Box(Modifier.heightIn(min = 48.dp).pressable(label = "About Punctum: how to read the tape, where the numbers come from, privacy", onClick = actions.onAbout).padding(horizontal = 10.dp), contentAlignment = Alignment.Center) { Caps("ABOUT", color = c.accent) }
-            Box(Modifier.size(48.dp).pressable(label = "Close settings", onClick = onClose), contentAlignment = Alignment.Center) {
-                Canvas(Modifier.size(18.dp)) { val s = 1.8.dp.toPx(); drawLine(c.ink, Offset(0f, 0f), Offset(size.width, size.height), s, androidx.compose.ui.graphics.StrokeCap.Round); drawLine(c.ink, Offset(size.width, 0f), Offset(0f, size.height), s, androidx.compose.ui.graphics.StrokeCap.Round) }
-            }
+fun SettingsScreen(prefs: Prefs, sync: SyncState, snapshot: Snapshot?, activity: Activity?, points: Map<LocalDate, Point>, vm: MainViewModel, onAbout: () -> Unit, onClose: () -> Unit) {
+    val c = LocalPrint.current; val ctx = LocalContext.current; val today = activity?.today ?: Ist.today()
+    Sheet("Settings", onClose) {
+        Section("Whose commits")
+        var name by remember(prefs.login) { mutableStateOf(prefs.login) }
+        val valid = Settings.validLogin(name); val changed = valid && !name.equals(prefs.login, true)
+        Field(name, { name = it.trim().take(39) }, "GitHub username", valid = valid || name.isEmpty()) { if (changed) vm.setLogin(name) }
+        if (!valid && name.isNotEmpty()) Note("Letters, digits and single hyphens only.")
+        if (changed) { Spacer(Modifier.height(12.dp)); PillButton("Read $name instead") { vm.setLogin(name) } }
+
+        Section("Paper")
+        Note(when (prefs.stock) {
+            Stocks.MONTHLY -> "A new one each month, for what is in flower or in the air in India. This is ${Stocks.of(today.monthValue).title}."
+            Stocks.WALLPAPER -> if (Build.VERSION.SDK_INT >= 31) "Coloured from your wallpaper." else "Wallpaper colours need Android 12, so the month's paper stands in."
+            else -> "${Stocks.fixed(prefs.stock)?.title ?: "Paper"}, all year."
+        })
+        Spacer(Modifier.height(12.dp))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Choice("Changes monthly", prefs.stock == Stocks.MONTHLY) { vm.setStock(Stocks.MONTHLY) }
+            Choice("Wallpaper", prefs.stock == Stocks.WALLPAPER) { vm.setStock(Stocks.WALLPAPER) }
         }
-        Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = bottomInset + 32.dp)) {
-            // ---------------------------------------------------------------- account
-            Group("ACCOUNT", first = true)
-            var name by remember(prefs.login) { mutableStateOf(prefs.login) }
-            val valid = Settings.validLogin(name)
-            Field(name, { name = it.trim() }, "GitHub username", valid || name.isEmpty())
-            Spacer(Modifier.height(10.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                PunchButton("SWITCH", enabled = !name.equals(prefs.login, true) && valid, filled = !name.equals(prefs.login, true) && valid) { if (valid && name != prefs.login) actions.onLogin(name) }
-                Spacer(Modifier.width(14.dp))
-                if (!valid && name.isNotEmpty()) Txt("Letters, digits and single hyphens only.", Type.data(11.sp), Modifier.weight(1f), color = c.accent)
-            }
-            // ---------------------------------------------------------------- widget
-            Group("WIDGET")
-            var design by rememberSaveable { mutableStateOf(Design.DISC) }
-            DesignPicker(activity, prefs, sync, design) { design = it }
-            Spacer(Modifier.height(4.dp))
-            WidgetPreview(activity, prefs, sync, design)
-            Spacer(Modifier.height(8.dp))
-            PunchButton(if (design == Design.DISC) "ADD THE DISC" else "ADD THE TAPE") { requestPin(ctx, design) }
-            // ---------------------------------------------------------------- appearance
-            Group("LOOK")
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                for ((id, label) in listOf("system" to "SYSTEM", "light" to "LIGHT", "dark" to "DARK")) AppearanceCard(id, label, prefs.theme == id, prefs, Modifier.weight(1f)) { actions.onTheme(id) }
-            }
-            Spacer(Modifier.height(18.dp))
-            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Swatch("Wallpaper", prefs.palette == Palettes.WALLPAPER, Brush.sweepGradient(listOf(Color(0xFFF6B27A), Color(0xFFE0708A), Color(0xFF6D7BD8), Color(0xFF58C1B0), Color(0xFFF6B27A)))) { actions.onPalette(Palettes.WALLPAPER) }
-                Palettes.ALL.forEach { p -> Swatch(p.name, prefs.palette == p.id, SolidColor(p.light.accent.let { Color(it) })) { actions.onPalette(p.id) } }
-            }
-            if (prefs.palette == Palettes.WALLPAPER && android.os.Build.VERSION.SDK_INT < 31) {
-                Spacer(Modifier.height(6.dp)); Txt("Wallpaper colours need Android 12.", Type.data(11.sp), color = c.soft)
-            }
-            Row(Modifier.fillMaxWidth().padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                Txt("Haptic ticks", Type.bodyMedium(), Modifier.weight(1f))
-                PunchToggle(prefs.haptics, "Haptic ticks", actions.onHaptics)
-            }
-            // ---------------------------------------------------------------- sync
-            Group("SYNC")
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) { for ((h, l) in listOf(0 to "MANUAL", 1 to "1 H", 2 to "2 H", 6 to "6 H")) Choice(l, prefs.syncHours == h) { actions.onSyncHours(h) } }
-            Spacer(Modifier.height(10.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Txt(when {
-                    sync is SyncState.Running -> "Syncing now…"
-                    sync is SyncState.Failed -> "Last attempt failed: ${sync.message}"
-                    snapshot == null -> "Not synced yet."
-                    else -> (if (snapshot.partial) "Partial sync " else "Last synced ") + "${HM.format(Instant.ofEpochMilli(snapshot.fetchedMs))} IST · ${spokenCount(snapshot.commits.size.toString())} indexed"
-                }, Type.data(11.5.sp), Modifier.weight(1f), color = if (sync is SyncState.Failed) c.accent else c.soft)
-                PunchButton("SYNC NOW", filled = false, enabled = prefs.login.isNotEmpty() && sync !is SyncState.Running) { actions.onSyncNow() }
-            }
-            // ---------------------------------------------------------------- data
-            Group("DATA")
-            Caps("TRAIL REPOSITORY", size = 9.sp); Spacer(Modifier.height(6.dp))
-            var repo by remember(prefs.login, prefs.learningRepo) { mutableStateOf(prefs.learningRepo) }
-            val validRepo = repo.isBlank() || (repo !in setOf(".", "..") && repo.matches(Regex("[A-Za-z0-9_.-]{1,100}")))
-            Field(repo, { repo = it.trim() }, "Repository name", validRepo)
-            if (!validRepo) Txt("The repository name only, without the owner or URL.", Type.data(11.sp), color = c.accent)
-            Spacer(Modifier.height(10.dp))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                PunchButton("SAVE", enabled = validRepo && repo != prefs.learningRepo, filled = validRepo && repo != prefs.learningRepo) { actions.onLearningRepo(repo) }
-                if (prefs.hidden.isNotEmpty()) PunchButton("SHOW ${prefs.hidden.size} HIDDEN", filled = false, onClick = actions.onShowAll)
-            }
-            Spacer(Modifier.height(10.dp))
-            var confirm by remember(prefs.login) { mutableStateOf(false) }
-            if (confirm) {
-                Txt("Remove cached history and download it again? Your settings will stay.", Type.body())
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    PunchButton("CANCEL", filled = false) { confirm = false }
-                    PunchButton("CLEAR") { confirm = false; actions.onClearCache() }
-                }
-            } else PunchButton("CLEAR CACHED DATA", filled = false) { confirm = true }
+        Spacer(Modifier.height(10.dp))
+        FlowRow(Modifier.offset(x = (-7).dp), maxItemsInEachRow = 6) { for (s in Stocks.ALL) Swatch(s, prefs.stock == s.id) { vm.setStock(s.id) } }
+        Spacer(Modifier.height(14.dp))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            for ((id, label) in listOf("system" to "As the phone", "light" to "Day", "dark" to "Night")) Choice(label, prefs.theme == id) { vm.setTheme(id) }
         }
+
+        Section("Touch and sound")
+        Switch(prefs.sound, "Sound", vm::setSound)
+        Note("Only when you turn or play the disc. A phone on silent stays silent, unless headphones are in.")
+        Spacer(Modifier.height(4.dp))
+        Switch(prefs.haptics, "Feel the holes", vm::setHaptics)
+
+        Section("On the home screen")
+        val model = remember(activity, points, sync, prefs) { WidgetModel(activity, today, false, "", snapshot?.fetchedMs ?: 0L, System.currentTimeMillis(), prefs.login.isEmpty(), points) }
+        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(18.dp), Alignment.CenterVertically) {
+            WidgetPicture(model, Design.DISC, 132f, 132f)
+            Column(Modifier.weight(1f)) { Txt("The disc", Type.title(19.sp)); Note("Today, round the clock. Larger sizes add the question and the commits."); Spacer(Modifier.height(10.dp)); PillButton("Add the disc", filled = false) { requestPin(ctx, Design.DISC) } }
+        }
+        Spacer(Modifier.height(22.dp))
+        WidgetPicture(model, Design.TAPE, 316f, 150f)
+        Spacer(Modifier.height(12.dp))
+        Txt("The tape", Type.title(19.sp)); Note("The last month, with real holes that show your wallpaper. Touch a column to read that day.")
+        Spacer(Modifier.height(10.dp)); PillButton("Add the tape", filled = false) { requestPin(ctx, Design.TAPE) }
+
+        Section("Reading GitHub")
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            for ((h, l) in listOf(1 to "Hourly", 2 to "Every 2 hours", 6 to "Every 6 hours", 0 to "When I ask")) Choice(l, prefs.syncHours == h) { vm.setSyncHours(h) }
+        }
+        Spacer(Modifier.height(12.dp))
+        Note(when {
+            sync is SyncState.Running -> "Reading now."
+            sync is SyncState.Failed -> "The last try failed: ${sync.message}."
+            snapshot == null -> "Nothing read yet."
+            else -> "Last read ${whenLabel(Ist.day(snapshot.fetchedMs), today).let { if (it.isEmpty()) "" else "$it, " }}${clock(snapshot.fetchedMs)} IST. ${spokenCount(snapshot.commits.size.toString())}${if (snapshot.partial) ", with some days incomplete" else ""}."
+        })
+        Spacer(Modifier.height(10.dp))
+        PillButton("Read now", filled = false, enabled = prefs.login.isNotEmpty() && sync !is SyncState.Running, onClick = vm::syncNow)
+        if (prefs.hidden.isNotEmpty()) { Spacer(Modifier.height(10.dp)); PillButton("Show ${prefs.hidden.size} hidden ${if (prefs.hidden.size == 1) "repository" else "repositories"}", filled = false, onClick = vm::showAllRepos) }
+
+        Section("Deep-ML")
+        Note("If one of your repositories holds a Deep-ML progress.json, its solved problems can be read on the roll too.")
+        var repo by remember(prefs.login, prefs.learningRepo) { mutableStateOf(prefs.learningRepo) }
+        val fine = repo.isBlank() || (repo !in setOf(".", "..") && repo.matches(Regex("[A-Za-z0-9_.-]{1,100}")))
+        Field(repo, { repo = it.trim() }, "Repository name", valid = fine)
+        if (!fine) Note("Only the repository's name, without the owner or a link.")
+        if (fine && repo != prefs.learningRepo) { Spacer(Modifier.height(12.dp)); PillButton(if (repo.isBlank()) "Stop reading it" else "Read $repo") { vm.setLearningRepo(repo) } }
+
+        Section("Kept on this phone")
+        if (points.isNotEmpty()) {
+            Note("Your ${if (points.size == 1) "point is" else "${points.size} points are"} stored nowhere else. Save a copy if you would miss ${if (points.size == 1) "it" else "them"}.")
+            Spacer(Modifier.height(10.dp)); PillButton("Save a copy", filled = false, glyph = Glyph.SHARE) { shareText(ctx, Recap.all(points.values)) }
+            Spacer(Modifier.height(14.dp))
+        }
+        var sure by remember(prefs.login) { mutableStateOf(false) }
+        if (sure) {
+            Txt("Forget the commits read so far and read them again? Your points and settings stay.", Type.strong())
+            Row(Modifier.padding(top = 12.dp), Arrangement.spacedBy(8.dp)) { PillButton("Read again") { sure = false; vm.clearCache() }; PillButton("Cancel", filled = false) { sure = false } }
+        } else PillButton("Read everything again", filled = false) { sure = true }
+
+        Spacer(Modifier.height(34.dp))
+        PillButton("About Punctum", onClick = onAbout)
     }
 }
 
-@Composable private fun Group(title: String, first: Boolean = false) {
-    val c = LocalColors.current
-    if (first) Spacer(Modifier.height(20.dp)) else { Spacer(Modifier.height(30.dp)); Box(Modifier.fillMaxWidth().height(1.dp).background(c.hairline)); Spacer(Modifier.height(18.dp)) }
-    Caps(title, color = c.ink.copy(alpha = 0.8f)); Spacer(Modifier.height(12.dp))
+/** A full page laid over the others. */
+@Composable
+internal fun Sheet(title: String, onClose: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    val c = LocalPrint.current; val close = remember { FocusRequester() }
+    LaunchedEffect(Unit) { close.requestFocus() }                // for a keyboard; under a finger nothing takes focus
+    // Touches stop here, or the bare parts of the sheet would press what lies beneath it.
+    Column(Modifier.fillMaxSize().pointerInput(Unit) {}.background(c.sheet).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Vertical)), horizontalAlignment = Alignment.CenterHorizontally) {
+        Row(Modifier.widthIn(max = 680.dp).fillMaxWidth().padding(start = Inset, end = 6.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Txt(title, Type.voice(), Modifier.weight(1f).semantics { heading() })
+            GlyphButton(Glyph.CLOSE, "Close", Modifier.focusRequester(close), onClick = onClose)
+        }
+        Column(Modifier.widthIn(max = 680.dp).fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = Inset).padding(bottom = 36.dp), content = content)
+    }
 }
 
-// Compose 1.13 deprecates the value-based text field; moving to TextFieldState changes input handling, so it is its own change.
-@Suppress("DEPRECATION")
-@Composable internal fun Field(value: String, onChange: (String) -> Unit, hint: String, valid: Boolean) {
-    val c = LocalColors.current
-    BasicTextField(
-        value, onChange, singleLine = true, textStyle = Type.data(16.sp).copy(color = c.ink), cursorBrush = SolidColor(c.accent),
-        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, imeAction = ImeAction.Done, autoCorrectEnabled = false),
-        modifier = Modifier.fillMaxWidth().semantics { contentDescription = hint },
-        decorationBox = { inner ->
-            Column {
-                Box(Modifier.fillMaxWidth().heightIn(min = 48.dp), contentAlignment = Alignment.CenterStart) { if (value.isEmpty()) Txt(hint, Type.data(16.sp), color = c.soft); inner() }
-                Box(Modifier.fillMaxWidth().height(if (valid) 1.dp else 2.dp).background(if (valid) c.ink.copy(alpha = 0.35f) else c.accent))
-            }
-        },
-    )
+@Composable internal fun Section(title: String) { Spacer(Modifier.height(30.dp)); Txt(title, Type.title(21.sp), Modifier.semantics { heading() }); Spacer(Modifier.height(10.dp)) }
+@Composable internal fun Note(text: String) = Txt(text, Type.body(15.sp), Modifier.padding(top = 2.dp), color = LocalPrint.current.soft)
+
+@Composable private fun Swatch(s: io.activitytape.widget.art.Stock, chosen: Boolean, onClick: () -> Unit) {
+    val c = LocalPrint.current
+    Box(Modifier.size(52.dp).semantics { selected = chosen }.pressable(role = Role.RadioButton, label = "${s.title} paper, all year", onClick = onClick), Alignment.Center) {
+        if (chosen) Box(Modifier.size(48.dp).border(2.4.dp, c.ink, Round))
+        Canvas(Modifier.size(38.dp).clip(Round)) { drawRect(Color(s.paper)); drawCircle(Color(s.ink), size.width * 0.5f, style = androidx.compose.ui.graphics.drawscope.Stroke(1.6.dp.toPx())); drawCircle(Color(s.ink), size.width * 0.17f) }
+    }
 }
 
-@Composable private fun Swatch(name: String, selected: Boolean, brush: Brush, onClick: () -> Unit) {
-    val c = LocalColors.current
-    Box(Modifier.size(48.dp).semantics { this.selected = selected }.pressable(role = Role.RadioButton, label = "$name palette${if (selected) ", selected" else ""}", onClick = onClick), contentAlignment = Alignment.Center) {
-        Box(Modifier.size(34.dp).clip(CircleShape).background(brush))
-        if (selected) Box(Modifier.size(44.dp).border(2.dp, c.ink, CircleShape))
+/** The real widget, drawn by the code that draws it for the launcher and tinted with this page's print. */
+@Composable
+private fun WidgetPicture(m: WidgetModel, design: Design, wDp: Float, hDp: Float) {
+    val ctx = LocalContext.current; val c = LocalPrint.current
+    val art by produceState<Art?>(null, m, design) { value = withContext(Dispatchers.Default) { PunctumWidget.draw(ctx, wDp, hDp, m, design) } }
+    Canvas(Modifier.size(wDp.dp, hDp.dp).clearAndSetSemantics { }) {
+        val a = art ?: return@Canvas
+        for ((layer, plane) in a.layers) drawImage(plane.asImageBitmap(), dstOffset = IntOffset.Zero, dstSize = IntSize(size.width.px(), size.height.px()), colorFilter = ColorFilter.tint(when (layer) {
+            // The page behind is the same paper, so the sheet is printed in ink and its words in paper to stand apart from it.
+            Layer.SHEET -> c.body; Layer.BODY -> c.body; Layer.INK -> c.lit; Layer.LIT -> c.lit; Layer.SPOT -> c.spot
+        }))
     }
 }
 
 private fun requestPin(ctx: Context, design: Design) {
     val m = AppWidgetManager.getInstance(ctx)
     if (m.isRequestPinAppWidgetSupported) m.requestPinAppWidget(ComponentName(ctx, if (design == Design.DISC) DiscWidget::class.java else PunctumWidget::class.java), null, null)
-    else android.widget.Toast.makeText(ctx, "Long-press the home screen, choose Widgets, then Punctum.", android.widget.Toast.LENGTH_LONG).show()
+    else android.widget.Toast.makeText(ctx, "Hold a finger on the home screen, choose Widgets, then Punctum.", android.widget.Toast.LENGTH_LONG).show()
 }

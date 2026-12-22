@@ -9,7 +9,6 @@ import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
 import io.activitytape.widget.domain.Ist
-import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Test
@@ -18,7 +17,7 @@ import java.io.File
 
 /**
  * Drives the real, installed app with UiAutomator over a seeded snapshot (no network involved):
- * navigation, scrubbing, settings and a frame-time measurement while dragging the tape.
+ * the three pages, turning the disc, choosing a point, settings, and a frame-time measurement while turning.
  */
 @RunWith(AndroidJUnit4::class)
 class AppFlowTest {
@@ -37,23 +36,23 @@ class AppFlowTest {
             try { shot("FAILED_$name") } catch (_: Throwable) {}
             try { device.dumpWindowHierarchy(File(File(ctx.getExternalFilesDir(null), "shots").apply { mkdirs() }, "FAILED_$name.xml")) } catch (_: Throwable) {}
         }
+        // Not in an @After, which would tidy up before the picture is taken.
+        override fun finished(d: org.junit.runner.Description?) { sandbox.exit(); device.executeShellCommand("svc power stayon false") }
     }
 
     @Before fun seed() {
         device.wakeUp(); device.executeShellCommand("svc power stayon true")
-        sandbox.enter(today); ctx.app().settings.palette = "ember"
+        sandbox.enter(today); ctx.app().settings.stock = "marigold"
         device.pressHome()
         // Not startActivitySync: it fails the test when the main thread has not gone idle within 45 s, and on a loaded
         // software-rendered emulator the system itself (Play services updating, say) can stall a launch that the app is not
-        // part of. What matters is that the tape appears, so wait for that, and launch once more if the first launch was dropped.
+        // part of. What matters is that the disc appears, so wait for that, and launch once more if the first launch was dropped.
         val launch = Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
-        fun tapeShown(ms: Long) = device.wait(Until.hasObject(By.pkg(pkg).descStartsWith("Commit tape")), ms)
+        fun shown(ms: Long) = device.wait(Until.hasObject(By.pkg(pkg).descStartsWith("The day as a disc")), ms)
         ctx.startActivity(launch)
-        if (!tapeShown(45_000)) { device.pressHome(); ctx.startActivity(launch) }
-        assertTrue("app did not come up", tapeShown(60_000))
+        if (!shown(45_000)) { device.pressHome(); ctx.startActivity(launch) }
+        assertTrue("app did not come up", shown(60_000))
     }
-
-    @After fun restore() { sandbox.exit(); device.executeShellCommand("svc power stayon false") }
 
     /** Finds [sel] and waits until its bounds stop changing, so a click is never aimed at a page that is still sliding in. */
     private fun stable(sel: androidx.test.uiautomator.BySelector): androidx.test.uiautomator.UiObject2? {
@@ -73,139 +72,95 @@ class AppFlowTest {
         device.takeScreenshot(File(dir, "$name.png"))
     }
 
-    // A short display with three-button navigation can put the commit heading below the
-    // fold, particularly when the reader is open. Read it with the same scroll a user makes.
-    private fun revealHeading(selector: androidx.test.uiautomator.BySelector) {
-        if (ctx.resources.configuration.screenHeightDp >= 800 || device.hasObject(selector)) return
-        val x = device.displayWidth / 2
-        val h = device.displayHeight
-        device.swipe(x, h * 3 / 4, x, h / 2, 36)
-        device.waitForIdle()
-    }
+    private val disc = By.pkg(pkg).descStartsWith("The day as a disc")
+    private fun tab(name: String) = By.pkg(pkg).clickable(true).hasDescendant(By.text(name))
+    private fun waitFor(what: String, ok: () -> Boolean) { val until = System.currentTimeMillis() + PATIENCE; while (System.currentTimeMillis() < until && !ok()) Thread.sleep(120); assertTrue(what, ok()) }
+    private fun says(text: String) { assertTrue("\"$text\" is not on screen", device.wait(Until.hasObject(By.pkg(pkg).textContains(text)), PATIENCE)) }
 
     @Test fun showsSeededNumbersAndNothingInvented() {
-        assertTrue("hero does not announce 14 commits", device.hasObject(By.pkg(pkg).descContains(": 14 commits")))
-        revealHeading(By.pkg(pkg).textContains("LANTERN"))
-        assertTrue("the day's repositories are not named", device.hasObject(By.pkg(pkg).textContains("LANTERN")))
-        shot("app_tape_light")
+        assertTrue("the disc does not announce 14 commits", stable(disc)!!.contentDescription.contains("14 commits"))
+        says("What was the point of today?")
+        shot("app_day")
     }
 
-    @Test fun dayReaderFiltersAndReleasesTheCommitList() {
-        stable(By.pkg(pkg).descContains("Show the eight intervals"))!!.click()
-        val interval = By.pkg(pkg).descStartsWith("21–24 IST,")
-        stable(interval)!!.click()
-        val count = TestData.snapshot(today).commits.count { it.day == today && it.hour >= 21 }
-        assertTrue(count in 1..13)
-        revealHeading(By.pkg(pkg).textContains("· $count COMMIT"))
-        assertNotNull(stable(By.pkg(pkg).textContains("· $count COMMIT")))
-        shot("app_reader")
-        stable(interval)!!.click()
-        assertNotNull(stable(By.pkg(pkg).textContains("LANTERN")))
+    /** The one daily act: choose a commit, find it named, and take it back. */
+    @Test fun aCommitBecomesThePointAndCanBeTakenBack() {
+        val list = By.pkg(pkg).scrollable(true)
+        val mark = By.pkg(pkg).descStartsWith("Make this the point")
+        if (device.findObject(mark) == null) stable(list)!!.scrollUntil(androidx.test.uiautomator.Direction.DOWN, Until.findObject(mark))
+        stable(mark)!!.click()
+        waitFor("no point was kept") { ctx.app().pointStore.read("fixture").containsKey(today) }
+        says("The point of today")
+        shot("app_day_answered")
+        stable(tab("Points"))!!.click(); says(ctx.app().pointStore.read("fixture").getValue(today).message)
+        shot("app_points_one")
+        stable(tab("Day"))!!.click()
+        val back = By.pkg(pkg).descContains("Take the mark back")
+        if (device.findObject(back) == null) stable(list)!!.scrollUntil(androidx.test.uiautomator.Direction.DOWN, Until.findObject(back))
+        stable(back)!!.click()
+        waitFor("the point was not taken back") { ctx.app().pointStore.read("fixture").isEmpty() }
     }
 
-    @Test fun scrubbingMovesTheSelectedDayAndTheCommitList() {
-        val tape = device.findObject(By.pkg(pkg).descStartsWith("Commit tape"))
-        val before = tape.contentDescription
-        val b = tape.visibleBounds
-        device.swipe(b.right - 60, b.centerY(), b.centerX(), b.centerY(), 24)
-        // poll until the selection has changed (a slow renderer can take seconds to show it)
-        var after = before; val until = System.currentTimeMillis() + PATIENCE
-        while (System.currentTimeMillis() < until && after == before) { Thread.sleep(150); after = device.findObject(By.pkg(pkg).descStartsWith("Commit tape"))?.contentDescription ?: before }
-        assertNotEquals("selected day did not change", before, after)
-        assertFalse("still showing today's label", device.hasObject(By.pkg(pkg).text("COMMITS TODAY")))
-        shot("app_tape_scrubbed")
+    @Test fun turningTheDiscBackReachesYesterday() {
+        val b = stable(disc)!!.visibleBounds; val r = b.width() * 0.4f
+        // Around the rim, clockwise, as a finger turns it: time runs backwards under the comb.
+        fun at(deg: Double) = android.graphics.Point((b.centerX() + r * kotlin.math.cos(Math.toRadians(deg))).toInt(), (b.centerY() + r * kotlin.math.sin(Math.toRadians(deg))).toInt())
+        repeat(3) { device.swipe((0..12).map { at(-80.0 + it * 13) }.toTypedArray(), 8) }
+        waitFor("still on today") { device.findObject(disc)?.contentDescription?.contains("Today") == false }
+        shot("app_day_turned")
+        stable(By.pkg(pkg).desc("Back to today"))!!.click()
+        waitFor("did not come back to today") { device.findObject(disc)?.contentDescription?.contains("14 commits") == true }
     }
 
-    @Test fun olderTapeAndReturnKeepTheLabelAndColumnTogether() {
-        stable(By.pkg(pkg).desc("Previous 30 days"))!!.click()
-        val past = today.minusDays(30).format(java.time.format.DateTimeFormatter.ofPattern("EEEE d MMMM", java.util.Locale.ENGLISH))
-        assertNotNull(stable(By.pkg(pkg).descContains("Selected $past:")))
-        stable(By.pkg(pkg).desc("Return to today"))!!.click()
-        assertNotNull(stable(By.pkg(pkg).descContains(": 14 commits")))
+    @Test fun theDayListScrollsFromTheDiscItself() {
+        val b = stable(disc)!!.visibleBounds
+        // Straight up through the hub is along a radius: that is a scroll, not a turn.
+        device.swipe(b.centerX(), b.centerY() + b.height() / 3, b.centerX(), b.centerY() - b.height() / 3, 30)
+        waitFor("the page did not scroll") { (device.findObject(disc)?.visibleBounds?.height() ?: 0) < b.height() - 40 }
+        assertFalse("scrolling turned the day", device.hasObject(By.pkg(pkg).desc("Back to today")))
     }
 
-    @Test fun everyTabOpensWithItsOwnContent() {
-        for ((tab, marker) in listOf("RHYTHM" to "PRIOR 7D", "REPOS" to "repositories", "TRAIL" to "SOLVED", "TAPE" to "LANTERN")) {
-            device.findObject(By.pkg(pkg).descStartsWith("$tab tab")).click()
-            if (tab == "TAPE" && ctx.resources.configuration.screenHeightDp < 800) {
-                assertNotNull(stable(By.pkg(pkg).desc("TAPE tab, selected")))
-                revealHeading(By.pkg(pkg).textContains(marker))
-            }
-            val content = if (tab == "RHYTHM") By.pkg(pkg).descContains(marker) else By.pkg(pkg).textContains(marker)
-            assertTrue("$tab content missing", device.wait(Until.hasObject(content), PATIENCE))
-            // Pager neighbours can publish semantics before the first visible frame of a change.
-            assertNotNull("$tab never became selected", stable(By.pkg(pkg).desc("$tab tab, selected")))
-            assertNotNull("$tab content did not settle", stable(content))
-            shot("app_tab_${tab.lowercase()}")
+    @Test fun everyPageOpensWithItsOwnContent() {
+        for ((page, marker) in listOf("Roll" to "Play the last 30 days", "Points" to "Tell someone what you did", "Day" to "point of today")) {
+            stable(tab(page))!!.click()
+            assertTrue("$page content is missing", device.wait(Until.hasObject(By.pkg(pkg).textContains(marker)), PATIENCE))
+            device.waitForIdle(); shot("app_${page.lowercase()}")
         }
     }
 
-    @Test fun rapidTabChangesAndAChartSwipeKeepTheIntendedPage() {
-        fun tab(name: String) = By.pkg(pkg).descStartsWith("$name tab")
-        val positions = listOf("TRAIL", "TAPE", "REPOS", "RHYTHM").map { device.findObject(tab(it)).visibleBounds }
-        for (r in positions) device.click(r.centerX(), r.centerY())
-        assertNotNull(stable(By.pkg(pkg).desc("RHYTHM tab, selected")))
-        val chart = By.pkg(pkg).descStartsWith("Punch card of commits")
-        val b = stable(chart)!!.visibleBounds
-        device.swipe(b.left + b.width() / 4, b.centerY(), b.right - b.width() / 4, b.centerY(), 30)
-        assertNotNull(stable(By.pkg(pkg).desc("RHYTHM tab, selected")))
-        device.swipe(b.centerX(), b.centerY(), b.centerX(), b.centerY() - b.height() / 2, 35)
-        val after = stable(chart)!!.visibleBounds
-        assertTrue("vertical swipe did not move $b to $after", after.bottom < b.bottom - 10)
-        shot("rhythm_after_scroll")
+    @Test fun theRollFindsWordsAndOpensTheirDay() {
+        stable(tab("Roll"))!!.click()
+        stable(By.pkg(pkg).desc("Search commits"))!!.click()
+        val field = stable(By.pkg(pkg).clazz("android.widget.EditText"))!!
+        field.text = "rate-limit"
+        says("Add rate-limit backoff to search"); shot("app_roll_search")
     }
 
-    @Test fun settingsPersistTheme() {
-        device.findObject(By.pkg(pkg).desc("Settings")).click()
-        assertTrue(device.wait(Until.hasObject(By.pkg(pkg).text("Settings")), PATIENCE))
-        assertNotNull(stable(By.pkg(pkg).descStartsWith("Disc widget preview")))
-        shot("app_settings")
-        stable(By.pkg(pkg).descStartsWith("About Punctum"))!!.click()
-        assertNotNull(stable(By.pkg(pkg).desc("Close about")))
-        shot("app_about")
-        device.pressBack()
-        assertNotNull(stable(By.pkg(pkg).desc("Close settings")))
-        // The appearance cards sit below the widget preview, so reach them the way a person does: by scrolling the sheet.
-        val sheet = device.findObject(By.pkg(pkg).scrollable(true))
-        val dark = sheet?.scrollUntil(androidx.test.uiautomator.Direction.DOWN, Until.findObject(By.pkg(pkg).text("DARK"))) ?: device.findObject(By.pkg(pkg).text("DARK"))
-        dark.click()
-        val until = System.currentTimeMillis() + PATIENCE
-        while (System.currentTimeMillis() < until && ctx.app().settings.theme != "dark") Thread.sleep(150)
-        assertEquals("dark", ctx.app().settings.theme)
-        assertNotNull("theme has not repainted", stable(By.pkg(pkg).desc("DARK, selected")))
-        shot("app_settings_dark")
-        device.pressBack()
-        assertTrue(device.wait(Until.hasObject(By.pkg(pkg).descStartsWith("Commit tape")), PATIENCE))
-        shot("app_tape_dark")
-    }
-
-    @Test fun repositoryCanBeHiddenFromStats() {
-        device.findObject(By.pkg(pkg).descStartsWith("REPOS tab")).click()
-        assertNotNull("atlas row missing", stable(By.pkg(pkg).descContains("atlas, ")))
-        // A tap that lands while the pager is still settling is consumed like any tap on a moving scrollable, so go by the row's own
-        // state: tap only while it still says "Expand", and wait for the button once it says "Collapse".
-        var hide: androidx.test.uiautomator.UiObject2? = null
-        var desc: String? = null
-        repeat(4) {
-            if (hide != null) return@repeat
-            val row = device.findObject(By.pkg(pkg).descContains("atlas, "))
-            desc = row?.contentDescription
-            if (desc?.endsWith("Show latest commits") == true) row!!.click()
-            hide = device.wait(Until.findObject(By.pkg(pkg).text("HIDE")), 6_000)
+    @Test fun settingsPersistTheAppearanceAndThePaper() {
+        stable(By.pkg(pkg).desc("Settings"))!!.click(); says("Whose commits"); shot("app_settings")
+        assertTrue("the disc can still be reached under Settings", device.wait(Until.gone(disc), PATIENCE))
+        // Pulled at the speed of a hand. UiAutomator's own speed is over in 70 ms, and a slow emulator then sends no movement between down and up.
+        fun reach(sel: androidx.test.uiautomator.BySelector) {
+            repeat(10) { if (device.hasObject(sel)) return; stable(By.pkg(pkg).scrollable(true))!!.scroll(androidx.test.uiautomator.Direction.DOWN, 0.6f, 1500); device.waitForIdle() }
         }
-        assertNotNull("expanded repository did not offer HIDE (row said: $desc)", hide)
-        shot("app_expanded")
-        hide!!.click()
-        // the ViewModel writes the setting asynchronously, so poll instead of reading it the instant the button is tapped
-        val saveBy = System.currentTimeMillis() + PATIENCE
-        while (System.currentTimeMillis() < saveBy && !ctx.app().settings.hiddenRepos.contains("fixture/atlas")) Thread.sleep(100)
-        assertTrue("hiding did not persist fixture/atlas", ctx.app().settings.hiddenRepos.contains("fixture/atlas"))
-        val gone = device.wait(Until.gone(By.pkg(pkg).descContains("atlas, ")), PATIENCE)
-        shot("app_repo_hidden")
-        assertTrue("atlas still listed after hiding", gone)
-        stable(By.pkg(pkg).desc("Restore fixture/atlas"))!!.click()
-        assertNotNull(stable(By.pkg(pkg).descContains("atlas, ")))
-        assertFalse(ctx.app().settings.hiddenRepos.contains("fixture/atlas"))
+        reach(By.pkg(pkg).text("Night")); stable(By.pkg(pkg).text("Night"))!!.click()
+        waitFor("dark was not kept") { ctx.app().settings.theme == "dark" }
+        val neem = By.pkg(pkg).descStartsWith("Neem")
+        reach(neem); stable(neem)!!.click(); waitFor("the paper was not kept") { ctx.app().settings.stock == "neem" }
+        shot("app_settings_night")
+        reach(By.pkg(pkg).text("About Punctum")); stable(By.pkg(pkg).text("About Punctum"))!!.click(); says("Reading the disc"); shot("app_about")
+        device.pressBack(); says("Whose commits".takeIf { device.hasObject(By.pkg(pkg).text(it)) } ?: "About Punctum")
+        device.pressBack(); assertNotNull(stable(disc)); shot("app_day_night")
+    }
+
+    @Test fun aRepositoryCanBeHiddenAndShownAgain() {
+        stable(tab("Roll"))!!.click()
+        stable(By.pkg(pkg).clickable(true).hasDescendant(By.textStartsWith("atlas")))!!.click()
+        stable(By.pkg(pkg).text("Leave it out"))!!.click()
+        waitFor("hiding was not kept") { "fixture/atlas" in ctx.app().settings.hiddenRepos }
+        assertTrue("atlas is still there", device.wait(Until.gone(By.pkg(pkg).textStartsWith("atlas")), PATIENCE)); shot("app_roll_hidden")
+        stable(By.pkg(pkg).textContains("hidden. Show"))!!.click()
+        waitFor("showing was not kept") { ctx.app().settings.hiddenRepos.isEmpty() }
     }
 
     /**
@@ -215,6 +170,7 @@ class AppFlowTest {
     private class Frames(val ms: List<Double>, val ui: List<Double> = emptyList()) {
         private fun pct(v: List<Double>, p: Double) = if (v.isEmpty()) -1.0 else v.sorted()[((v.size - 1) * p).toInt()]
         val total get() = ms.size
+        val own50 get() = pct(ui, 0.5)
         val p50 get() = pct(ms, 0.5)
         val p90 get() = pct(ms, 0.9)
         val p95 get() = pct(ms, 0.95)
@@ -254,27 +210,49 @@ class AppFlowTest {
         return Frames(ArrayList(ms), ArrayList(ui))
     }
 
+    /** Keeps the window drawing on every refresh while [block] runs, with the smallest thing that can change. */
+    private fun everyRefresh(block: () -> Unit) {
+        val inst = InstrumentationRegistry.getInstrumentation(); var dot: android.view.View? = null
+        inst.runOnMainSync {
+            val activity = androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry.getInstance()
+                .getActivitiesInStage(androidx.test.runner.lifecycle.Stage.RESUMED).first()
+            dot = object : android.view.View(activity) {
+                private var on = false
+                override fun onDraw(canvas: android.graphics.Canvas) { on = !on; canvas.drawColor(if (on) android.graphics.Color.WHITE else android.graphics.Color.BLACK); postInvalidateOnAnimation() }
+            }
+            activity.addContentView(dot, android.view.ViewGroup.LayoutParams(4, 4))
+        }
+        try { block() } finally { inst.runOnMainSync { (dot?.parent as? android.view.ViewGroup)?.removeView(dot) } }
+    }
+
     /**
-     * Dragging across the tape must cost about the same as scrolling the same screen. Absolute numbers depend on the device
-     * (the emulator renders on a host GPU or in software), so the assertion is relative: scrub p50 <= 2x scroll p50 + 8 ms.
-     * Before the hero was made draw-only this ratio was about 2.8x.
+     * Turning the disc must cost about the same as scrolling the same screen. Absolute numbers depend on the device, so both checks are relative.
+     *
+     * The app's own thread is timed as it is: turning p50 <= 2x scrolling p50 + 8 ms.
+     *
+     * Whole frames are compared with a scroll that also draws something on every refresh: turning p50 <= that p50 + 8 ms. The rings of
+     * struck holes draw on every refresh and a scroll here only on every second one. An emulator that renders in software queues
+     * frames at the faster pace whatever is in them (on CI a blinking dot on a still page took 86 ms a frame), so against a plain
+     * scroll the comparison says more about the emulator than about the disc. With 20 ms of work added to each drawing of the disc,
+     * or six translucent layers, one of the two checks failed in every run.
      */
-    @Test fun scrubbingCostsAboutAsMuchAsScrolling() {
-        val b = device.findObject(By.pkg(pkg).descStartsWith("Commit tape")).visibleBounds
-        // Stay clear of the screen's edges: a drag that starts in the system's back-gesture zone leaves the app instead of scrubbing.
-        b.inset((device.displayWidth * 0.08f).toInt(), 0)
+    @Test fun turningCostsAboutAsMuchAsScrolling() {
+        val b = stable(disc)!!.visibleBounds; val y = b.top + b.height() / 5; val x0 = b.centerX() - b.width() / 4; val x1 = b.centerX() + b.width() / 4
         val w = device.displayWidth; val h = device.displayHeight
+        fun turns(pairs: Int) = repeat(pairs) { device.swipe(x0, y, x1, y, 90); device.swipe(x1, y, x0, y, 90) }
+        fun scrolls(pairs: Int) = repeat(pairs) { device.swipe(w / 2, (h * 0.8).toInt(), w / 2, (h * 0.35).toInt(), 40); device.swipe(w / 2, (h * 0.35).toInt(), w / 2, (h * 0.8).toInt(), 40) }
         // warm up so first-use costs (glyph caches, JIT) are not counted
-        device.swipe(b.right - 40, b.centerY(), b.left + 40, b.centerY(), 30); device.swipe(b.left + 40, b.centerY(), b.right - 40, b.centerY(), 30)
-        fun scrubRun() = measure { repeat(6) { i -> val (x0, x1) = if (i % 2 == 0) b.right - 40 to b.left + 40 else b.left + 40 to b.right - 40; device.swipe(x0, b.centerY(), x1, b.centerY(), 90) } }
-        var scrub = scrubRun()
-        if (scrub.total == 0) { Thread.sleep(1500); scrub = scrubRun() } // a cold window can miss its first frames; a second honest attempt, never a pass on zero frames
-        val scroll = measure { repeat(3) { device.swipe(w / 2, (h * 0.75).toInt(), w / 2, (h * 0.3).toInt(), 40); device.swipe(w / 2, (h * 0.3).toInt(), w / 2, (h * 0.75).toInt(), 40) } }
-        val line = "scrub: $scrub | scroll: $scroll"
-        File(ctx.getExternalFilesDir(null), "shots").apply { mkdirs() }.resolve("scrub_perf.txt").writeText(line)
-        println("SCRUB_PERF $line")
-        assertTrue("no frames captured during the drag ($line; screenOn=${device.isScreenOn})", scrub.total >= 15)
-        assertTrue("no scroll frames ($line)", scroll.total > 0)
-        assertTrue("scrubbing is much more expensive than scrolling: $line", scrub.p50 <= scroll.p50 * 2 + 8)
+        turns(1); scrolls(1)
+        var turn = measure { turns(2) }
+        if (turn.total == 0) { Thread.sleep(1500); turn = measure { turns(2) } } // a cold window can miss its first frames; a second honest attempt, never a pass on zero frames
+        val scroll = measure { scrolls(2) }
+        val paced = measure { everyRefresh { scrolls(2) } }
+        val line = "turn: $turn | scroll: $scroll | scroll at the pace of the rings: $paced"
+        File(ctx.getExternalFilesDir(null), "shots").apply { mkdirs() }.resolve("turn_perf.txt").writeText(line)
+        println("TURN_PERF $line")
+        assertTrue("no frames captured while turning ($line; screenOn=${device.isScreenOn})", turn.total >= 15)
+        assertTrue("no scroll frames ($line)", scroll.total > 0 && paced.total > 0)
+        assertTrue("the app works much harder to turn than to scroll: $line", turn.own50 <= scroll.own50 * 2 + 8)
+        assertTrue("turning is much more expensive to draw than scrolling: $line", turn.p50 <= paced.p50 + 8)
     }
 }

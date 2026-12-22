@@ -8,12 +8,15 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import io.activitytape.widget.domain.Activity
+import io.activitytape.widget.domain.Commit
+import io.activitytape.widget.domain.Point
 import io.activitytape.widget.domain.Snapshot
 import java.time.LocalDate
 
 class PunctumApp : Application() {
     val settings by lazy { Settings(getSharedPreferences("punctum", MODE_PRIVATE)) }
     val store by lazy { SnapshotStore(filesDir) }
+    val pointStore by lazy { PointStore(filesDir) }
     val repository by lazy { Repository(this) }
 
     /**
@@ -64,9 +67,36 @@ class Repository(private val app: PunctumApp) {
     private val _arrivals = MutableStateFlow(0)
     val arrivals: StateFlow<Int> = _arrivals.asStateFlow()
 
+    /** The commit marked as the point of each day, for the current account. */
+    private val _points = MutableStateFlow<Map<LocalDate, Point>>(emptyMap())
+    val points: StateFlow<Map<LocalDate, Point>> = _points.asStateFlow()
+
     fun current(): Snapshot? = app.store.read(app.settings.login)
 
-    @Synchronized fun reload() { _snapshot.value = app.store.read(app.settings.login) }
+    @Synchronized fun reload() {
+        _snapshot.value = app.store.read(app.settings.login)
+        _points.value = app.pointStore.read(app.settings.login)
+    }
+
+    /** Marks [c] as the point of its day, or takes the mark back if it already is. */
+    fun togglePoint(c: Commit) {
+        val login = app.settings.login
+        app.pointStore.toggle(login, c)
+        pointsChanged(login)
+    }
+
+    fun removePoint(day: LocalDate) { val login = app.settings.login; app.pointStore.remove(login, day); pointsChanged(login) }
+
+    fun setReason(day: LocalDate, reason: String) {
+        val login = app.settings.login
+        app.pointStore.say(login, day, reason.trim().take(REASON))
+        pointsChanged(login)
+    }
+
+    private fun pointsChanged(login: String) {
+        if (login == app.settings.login) _points.value = app.pointStore.read(login)
+        PunctumWidget.updateAll(app)
+    }
 
     private class Index(val source: Snapshot, val hidden: Set<String>, val activity: Activity)
     private val indexLock = Any()
@@ -97,6 +127,7 @@ class Repository(private val app: PunctumApp) {
             synchronized(indexLock) { index = null }
         }
         app.settings.invalidate(login, learningRepo)
+        _points.value = app.pointStore.read(app.settings.login)
         SyncScheduler.cancelPending(app)
         app.settings.syncingUntil = 0L
         finish(null)
@@ -166,5 +197,10 @@ class Repository(private val app: PunctumApp) {
             }
             PunctumWidget.updateAll(app)
         }
+    }
+
+    companion object {
+        /** The longest reason kept: enough for a sentence, short enough to stay one. */
+        const val REASON = 140
     }
 }

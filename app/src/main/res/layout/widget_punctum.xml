@@ -6,18 +6,22 @@
     android:layout_height="match_parent">
 
     <ImageView android:id="@+id/layer_paper" android:layout_width="match_parent" android:layout_height="match_parent"
-        android:scaleType="fitXY" android:tint="@color/pt_paper" android:importantForAccessibility="no" />
+        android:scaleType="fitXY" android:tint="@color/pt_sheet" android:importantForAccessibility="no" />
+    <ImageView android:id="@+id/layer_body" android:layout_width="match_parent" android:layout_height="match_parent"
+        android:scaleType="fitXY" android:tint="@color/pt_body" android:importantForAccessibility="no" />
     <ImageView android:id="@+id/layer_ink" android:layout_width="match_parent" android:layout_height="match_parent"
         android:scaleType="fitXY" android:tint="@color/pt_ink" android:importantForAccessibility="no" />
+    <ImageView android:id="@+id/layer_lit" android:layout_width="match_parent" android:layout_height="match_parent"
+        android:scaleType="fitXY" android:tint="@color/pt_lit" android:importantForAccessibility="no" />
     <ImageView android:id="@+id/layer_accent" android:layout_width="match_parent" android:layout_height="match_parent"
-        android:scaleType="fitXY" android:tint="@color/pt_accent" android:importantForAccessibility="no" />
+        android:scaleType="fitXY" android:tint="@color/pt_spot" android:importantForAccessibility="no" />
 
     <FrameLayout android:id="@+id/list_box" android:layout_width="match_parent" android:layout_height="match_parent" android:visibility="gone">
         <ListView android:id="@+id/list" android:layout_width="match_parent" android:layout_height="match_parent"
             android:divider="@null" android:dividerHeight="0dp" android:scrollbars="none" android:overScrollMode="never" android:fadingEdge="none" />
         <TextView android:id="@+id/list_empty" android:layout_width="match_parent" android:layout_height="match_parent"
             android:gravity="center_vertical|start" android:paddingStart="6dp" android:paddingEnd="6dp" android:textSize="15sp"
-            android:fontFamily="@font/fraunces" android:textColor="@color/pt_ink_soft" />
+            style="@style/WidgetWords" android:textColor="@color/pt_ink" />
     </FrameLayout>
 
     <FrameLayout android:id="@+id/hero_box" android:layout_width="match_parent" android:layout_height="match_parent">
@@ -26,8 +30,14 @@
 
     <FrameLayout android:id="@+id/sync_box" android:layout_width="match_parent" android:layout_height="match_parent">
         <FrameLayout android:id="@+id/sync_hit" android:layout_width="match_parent" android:layout_height="match_parent" android:focusable="true" />
-        <ProgressBar android:id="@+id/sync_spin" style="?android:attr/progressBarStyleSmall" android:layout_width="14dp" android:layout_height="14dp"
-            android:layout_gravity="start|center_vertical" android:layout_marginStart="10dp" android:indeterminate="true" android:visibility="gone" />
+    </FrameLayout>
+
+    <FrameLayout android:id="@+id/spin_box" android:layout_width="match_parent" android:layout_height="match_parent" android:visibility="gone">
+        <ProgressBar android:id="@+id/sync_spin" style="?android:attr/progressBarStyleSmall" android:layout_width="match_parent" android:layout_height="match_parent" android:indeterminate="true" />
+    </FrameLayout>
+
+    <FrameLayout android:id="@+id/voice_box" android:layout_width="match_parent" android:layout_height="match_parent" android:visibility="gone">
+        <FrameLayout android:id="@+id/voice_hit" android:layout_width="match_parent" android:layout_height="match_parent" android:focusable="true" />
     </FrameLayout>
 
     <FrameLayout android:id="@+id/step_prev_box" android:layout_width="match_parent" android:layout_height="match_parent" android:visibility="gone">

@@ -6,14 +6,16 @@ How Punctum is put together, and why. For install and usage see the [README](../
 
 ```
 app/src/main/kotlin/io/activitytape/widget/
-  domain/   IST day model, windows, streaks, comparisons, insights. Pure Kotlin, unit-tested.
-  data/     GitHub client, sync engine, snapshot store, settings, Deep-ML progress.
+  domain/   IST day model, windows, streaks, watches, scores, points and recaps. Pure Kotlin, unit-tested.
+  art/      Paper stocks, pricked figures and the geometry of the disc. Shared by the app and the widgets.
+  sound/    The synthesised comb and the thread that plays it.
+  data/     GitHub client, sync engine, snapshot and point stores, settings, Deep-ML progress.
   work/     WorkManager scheduling and the sync policy.
-  widget/   RemoteViews provider, tape bitmap renderer, commit-list service.
-  ui/       Compose app: pages, tape scrubber, punched-hole controls.
-app/src/test/         JVM unit tests (sync, coverage, data, widget layout guard, domain).
+  widget/   RemoteViews providers, bitmap renderers, commit-list service.
+  ui/       Compose app: Day, Roll, Points, settings and About.
+app/src/test/         JVM unit tests (sync, coverage, data, art, music, points, widget layout guard, domain).
 app/src/androidTest/  Widget render and audit tests, UiAutomator app flows. All offline, in a sandbox.
-tools/                Local toolchain, screenshots, frame-time and data-verification scripts.
+tools/                Local toolchain, icon, screenshots, frame-time and data-verification scripts.
 ```
 
 The package id `io.activitytape.widget` predates the name Punctum and stays so installs upgrade in place.
@@ -21,6 +23,8 @@ The package id `io.activitytape.widget` predates the name Punctum and stays so i
 ## Data model
 
 A **snapshot** is everything the app knows: commits, pull-request counts, optional learning progress, and the **verified interval** `coverageStart..coverageEnd`. Days are bucketed by author date in India Standard Time. It is stored as `snapshot.json` (atomic replace, previous valid copy kept as `.bak`) with settings in SharedPreferences. Backup is off.
+
+**Points** are the user's own and cannot be fetched again, so they live in a separate file, `points.json`, keyed by account and written the same careful way (temporary file, sync, atomic move, a backup that is only replaced by a file that still reads). A point stores the whole commit, so it outlives the 180-day history. Clearing the cache or changing the account never touches this file.
 
 The verified interval is the only source of exact counts, including zero. Version 2 snapshots also record sampled days outside the interval. A sampled day can show indexed rows with a trailing +, while a missing reading shows a dash. Disconnected cache islands stay on disk outside the index. Hiding repositories happens before indexing. The app, widget and Android 8–11 collection service share the same index for a snapshot, filter set and IST day.
 
@@ -52,44 +56,37 @@ There is no built-in account. A first run shows a welcome page. Installs that pr
 
 ## Widget
 
-RemoteViews cannot draw custom shapes, fonts or transparency. The widget therefore renders three `ALPHA_8` bitmap masks (paper with real transparent holes, ink, accent), and the launcher tints them, so wallpaper colours and light/dark stay live. Compositions: strip, small, wide, tall, chosen from the size the launcher gives. Android 12+ supplies a size map so the launcher chooses; earlier versions get one render per orientation.
+RemoteViews cannot draw custom shapes, fonts or transparency. The widget therefore renders one `ALPHA_8` bitmap mask for each ink (`Layer`: sheet, body, ink, lit, spot) and the launcher tints them, so wallpaper colours and light/dark stay live. A layer that has nothing on it is not sent. Compositions: strip, small, wide, tall, chosen from the size the launcher gives. Android 12+ supplies a size map so the launcher chooses; earlier versions get one render per orientation.
 
-- 30 column click targets select a day. Each widget keeps a separate selection. A narrower tape shifts to keep that date visible. The next render after 20 minutes returns to today.
-- The tall layout has a commit list (`RemoteCollectionItems` on Android 12+, a `RemoteViewsService` before).
+- **Two designs, two providers.** `PunctumWidget` (the tape, `TapeArt`) and `DiscWidget` (a subclass; the day, `DiscArt`) are separate launcher entries, so each has its own preview and every placed widget keeps its own design, size and day. Both use the drawing kit in `Plate.kt` and return the same `Art` (masks) and `Geo` (where things are). `ids()` covers both providers, and the shared alarm is cancelled only when the last widget of either design goes.
+- `Geo` places the static views of `widget_punctum.xml` over the picture: 30 column targets on the tape, step and home controls on the disc, the question, the refresh and its spinner. Each widget keeps a separate selection. The next render after 20 minutes returns to today.
+- The tape's holes are transparent, so the wallpaper shows through. The disc's are painted, because on a dark disc a real hole reads as a stain.
+- The tall layout has a commit list (`RemoteCollectionItems` on Android 12+, a `RemoteViewsService` before). The ring on a row sends `punctum://point/<day>/<key>` to `OpenLinkActivity`, which toggles the point without opening anything. Only a commit that is in the index can be marked.
 - Bitmap memory is bounded: if the masks would exceed the launcher's limit the render scales down.
+- `WidgetColours` is the single place that turns the paper setting, the month being read and the Light/Dark/System choice into colours. On Android 12+ it sends a light/dark pair the launcher picks from (System) or both set to one side; wallpaper uses system-tone resources (`pt_*`, `pt_l_*`, `pt_d_*`); below 12 it sends one resolved colour. Every colour is set on every update, because launchers reuse views.
 - A non-waking, inexact alarm requests a redraw for the earliest of IST midnight, selection expiry and a sync timeout. Android can defer delivery.
 - Provider callbacks hand rendering to a serial executor with goAsync. A rejected update falls back to a bitmap-free reload control. Other widget IDs still run.
 
 ## App
 
-Compose, with no stock Material controls: buttons, switches and chips are built from the same punched-hole vocabulary, with 48 dp targets for primary actions and separate accessibility actions for dense charts.
+Compose foundation only, with no Material controls. Three pages share one `Dial`, the state of the disc: which day it is on, how far it is turned, and what has just passed the comb.
 
-The tape can show up to 180 days in sheets of 30, 60 or 90. Each sheet is anchored to today. A deep link starts a fresh reading, resetting the scroll position and interval filter.
+- `Rosette` is the disc's geometry: minute to angle and radius, and a stroke back to minutes. The app and the widget draw from it, so a hole is in the same place on both.
+- `Printed(month)` lays a page on that month's paper. `LocalPrint` holds its colours. The roll and the points show several months at once and ask `LocalPress` for each.
+- The disc claims a stroke only when it goes round (its tangential part is larger than its radial part at touch slop). Other strokes are left to the page, which scrolls.
+- What follows a finger is read in the draw phase. The words under the disc change only when the commit at the comb does.
+- The settings page shows the real widgets, drawn by the same code that draws them for the launcher.
 
-Anything that follows a finger (the selected index, the hero numeral, the date) is read in the draw phase, so a drag changes no composition state. Draw modifiers are `remember`ed with stable keys: a `drawWithCache` rebuilt from a fresh lambda every recomposition would rebuild its cache every time.
+## Sound
 
-## Design
+`Scores` turns a day into notes and *beats* (where the disc should be at each moment). Gaps between commits are compressed logarithmically and capped, so a day lasts seconds. `Tine` renders a pitch once by adding the first three modes of a clamped bar, at 1, 6.267 and 17.55 times the fundamental, and a faint octave for the box it stands on. Each has its own decay. `Comb` mixes the ringing notes and limits the sum softly, so sixty at once do not clip. `MusicBox` owns the `AudioTrack` and a thread that ends after a second of quiet, takes audio focus, and stops when headphones are unplugged or the page is left.
 
-A printer's proof of a day's work: one sheet, a punched focusing slot, an off-centre figure. Ink on paper, with two accents; every other tone is the ink at some opacity.
+The disc follows `MusicBox.position()`, the frames the track has actually played, not a clock of its own, so sight and sound stay together. When sound is off or the phone is silent the same score drives the disc and the haptics alone.
 
-- Type: Fraunces (variable, optical size and softness) for figures and headlines, Instrument Sans for prose, JetBrains Mono tracked and upper-case for machine markings. The widget numerals are drawn into the bitmap so no launcher substitutes a font.
-- Palettes: ember (fallback), signal, moss, orchid, tide, slate and wallpaper (default, Android 12+ dynamic colour). `WidgetColours` is the single place that turns palette + the app's Light/Dark/System choice into widget colours: on Android 12+ a light/dark pair the launcher picks from (System) or both set to one side (Light/Dark); wallpaper uses system-tone resources (`pt_l_*`, `pt_d_*`, `pt_*`); below 12 one resolved colour. Changing appearance re-renders every widget.
-- **Selection** is one idea everywhere: a column being read (`ui/Reader.kt`; `TapeArt` draws the same geometry into the widget's accent mask). Pawls close on it from above and below, its holes fill with the accent, and an empty position shows a small accent dot, so an empty day is as visible as a busy one. The app glides the pawls between columns and snaps them while a finger is down or when reduced motion is on. Nothing is outlined. `theSelectedColumnIsReadOnEveryKindOfDay` checks the widget geometry for today, a quiet day and a busy day at every layout.
-- Settings cycles through size samples with the same renderers and hues as the launcher gets, so what is shown is what will be drawn.
-- **Two designs, two providers.** `PunctumWidget` (the tape, `TapeArt`) and `DiscWidget` (a subclass; the reel, `DiscArt`) are separate launcher entries, so each has its own picker preview and every placed widget keeps its own design, size and day. `PunctumWidget.designOf` reads the design from the provider that owns the id; everything else (sync, selection TTL, the midnight alarm, serialised rendering, palette tinting) is shared. Both renderers produce the same `Art` (paper/ink/accent masks) and `Geo`; the Disc reports `prev`/`next`/`home` rectangles that the three static `step_*` views in `widget_punctum.xml` are placed over, instead of the tape's 30 column targets. `ids()` covers both providers; the shared alarm is cancelled only when the last widget of either design goes.
-- **The dusk.** `ui/Desk.kt` (`Aurora`) is the field behind the paper: a pure function of position evaluated on a 36-column grid and stretched, so palette contrast can be asserted on a device without rendering (`AtmosphereDeviceTest`). `paperWithHoles` clears holes (`BlendMode.Clear`) so the field shows through, and rims them in ink. `ui/Status.kt` draws empty, offline, paused and first-sync states as feeding tape.
-- No score, achievement marks, shadows or extra gradients. Reduced motion (animator scale 0) is honoured; font scale is honoured up to 1.3× on the widget.
-
-## Input and rendering
-
-`readChart` waits for a tap release or dominant horizontal movement beyond touch slop. Vertical gestures remain available to the lazy list. Scrubbing the tape previews the day in the drawing layer and commits once at release. Cancellation restores the previous date. Test actual movement with `ChartInputTest` and `AppFlowTest`.
-
-Trail groups solved problems by topic once per filter and width. Each row is its own lazy item with a small paper layer. A sticky key reserves the same height before and after selection. The Disc groups minute positions whose rims would overlap into round-ended arcs, including across midnight. The daily count always comes from the underlying index.
-
-For comparable timing, repeat `tools/frame-stats.py scrub` and `tools/frame-stats.py scroll` with the same device, build variant, animation scale and data. The instrumented suite records frame metrics separately and rejects an empty sample. Emulator measurements do not establish phone performance.
+For comparable frame timing, repeat `tools/frame-stats.py turn` and `tools/frame-stats.py scroll` with the same device, build variant, animation scale and data. The instrumented suite compares turning with scrolling in two ways: the time spent on the app's own thread, and whole frames against a scroll that draws on every refresh, as the disc's rings do. It rejects an empty sample. Compare whole frames only at one pace: an emulator that renders in software queues them as soon as anything draws on every refresh. Emulator measurements do not establish phone performance.
 
 ## Tests
 
-- **Unit (JVM)**: IST day grouping, windows, streaks, week comparison; the sync engine against a fake GitHub that honours the exact search syntax, including offline gaps, truncation, uncertain windows and backfill on a 45-commits-a-day account; snapshot persistence and legacy decoding; and a guard that every widget layout inflates through RemoteViews.
-- **Instrumented**: widget rendering at many sizes, palettes and states; a bound-widget audit (bitmap limit, midnight redraw, offline refresh, per-orientation renders); the manual-sync policy on the widget paths; app flows driven by UiAutomator. Use a disposable emulator. An offline fake replaces GitHub, and fixtures change preferences, files and scheduled work.
+- **Unit (JVM)**: IST day grouping, windows, streaks, week comparison; the sync engine against a fake GitHub that honours the exact search syntax, including offline gaps, truncation, uncertain windows and backfill on a 45-commits-a-day account; snapshot persistence and legacy decoding; contrast of every paper by day and by night; the pricked figures and the disc's geometry; the pitch, overtones, decay and headroom of the synthesised comb; scores; points, recaps, search and turning; and a guard that every widget layout inflates through RemoteViews.
+- **Instrumented**: widget rendering at many sizes, papers and states; marking a point from a widget row; a bound-widget audit (bitmap limit, midnight redraw, offline refresh, per-orientation renders); the manual-sync policy on the widget paths; app flows driven by UiAutomator. Use a disposable emulator. An offline fake replaces GitHub, and fixtures change preferences, files and scheduled work.
 - `tools/verify-counts.py <login>` recomputes figures from the GitHub API for comparison with the app.
