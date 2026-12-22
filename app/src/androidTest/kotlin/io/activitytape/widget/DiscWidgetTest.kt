@@ -68,6 +68,7 @@ class DiscWidgetTest {
                 check(g.hero.height() >= 10 * density && g.hero.width() > 0, "nothing to tap to open the app")
                 val steps = listOfNotNull(g.prev, g.next, g.home)
                 check(steps.indices.none { i -> (i + 1 until steps.size).any { j -> overlap(steps[i], steps[j]) } }, "step controls overlap")
+                if (kind == Kind.SMALL) check((steps + listOfNotNull(g.sync)).all { hypot(it.centerX() - g.tape.centerX(), it.centerY() - g.tape.centerY()) <= g.tape.width() / 2 + 24 * density }, "a control has drifted away from the disc")
                 check(steps.all { it.width() >= 24 * density && it.height() >= 24 * density }, "a step control is too small to touch")
                 check(g.sync == null || g.sync.width() >= 24 * density, "the sync control is too small to touch")
                 if (g.list != null) check(g.list.height() >= 40 * density, "the commit list is a sliver")

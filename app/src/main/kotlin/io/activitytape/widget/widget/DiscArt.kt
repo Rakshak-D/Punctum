@@ -56,7 +56,7 @@ class DiscArt(private val context: Context, private val density: Float, private 
 
     private fun canBack(m: WidgetModel) = m.activity != null && m.selected > m.today.minusDays(WIDGET_HISTORY - 1L)
 
-    /** The disc alone, with its controls lying in the corners a circle leaves free. */
+    /** The disc alone, with its controls lying in the corners a circle leaves free. In a tall or a wide cell they stay by the disc. */
     private fun small(p: Plate, m: WidgetModel): Art {
         val s = p.dp(if (min(p.W, p.H) < p.dp(130f)) 12f else 15f)
         // As large as the corners allow, without touching what lies in them.
@@ -64,16 +64,21 @@ class DiscArt(private val context: Context, private val density: Float, private 
         val reach = sqrt((halfW - s) * (halfW - s) + (halfH - s) * (halfH - s)) - s - p.dp(2.5f)
         val r = Rosette(halfW, halfH, min(min(halfW, halfH) - p.dp(1f), reach))
         val number = face(p, r, m, word(m))
-        fun satellite(x: Float, y: Float, glyph: Char, layer: Layer = Layer.LIT): RectF {
+        val away = r.radius + s + p.dp(2.5f)
+        fun beside(across: Float) = sqrt(max(0f, away * away - across * across))
+        val dx = if (p.W > p.H) min(halfW - s, beside(halfH - s)) else halfW - s; val dy = if (p.H > p.W) min(halfH - s, beside(halfW - s)) else halfH - s
+        fun satellite(right: Boolean, low: Boolean, glyph: Char, layer: Layer = Layer.LIT): RectF {
+            val x = if (right) halfW + dx else halfW - dx; val y = if (low) halfH + dy else halfH - dy
             p.on(Layer.BODY).drawCircle(x, y, s, p.fill())
             if (glyph == 'o') p.refresh(layer, x, y, s * 1.25f, m.loading) else p.glyph(layer, glyph, x, y, s * 1.35f)
             val t = max(p.dp(24f), min(p.dp(48f), min(p.W, p.H) * 0.30f))
-            return RectF(if (x < halfW) 0f else p.W - t, if (y < halfH) 0f else p.H - t, if (x < halfW) t else p.W, if (y < halfH) t else p.H)
+            val l = if (right) x + s - t else x - s; val u = if (low) y + s - t else y - s
+            return RectF(l, u, l + t, u + t)
         }
-        val sync = satellite(p.W - s, s, 'o', if (m.wrong || m.stale) Layer.SPOT else Layer.LIT)
-        val prev = if (canBack(m)) satellite(s, p.H - s, '<') else null
-        val next = if (!m.isToday && m.activity != null) satellite(p.W - s, p.H - s, '>') else null
-        val home = if (!m.isToday && m.activity != null) satellite(s, s, '|') else null
+        val sync = satellite(right = true, low = false, 'o', if (m.wrong || m.stale) Layer.SPOT else Layer.LIT)
+        val prev = if (canBack(m)) satellite(right = false, low = true, '<') else null
+        val next = if (!m.isToday && m.activity != null) satellite(right = true, low = true, '>') else null
+        val home = if (!m.isToday && m.activity != null) satellite(right = false, low = false, '|') else null
         val hub = r.radius * 0.72f
         return p.art(Geo(Kind.SMALL, Design.DISC, p.w, p.h, listOf(m.selected), RectF(r.cx - r.radius, r.cy - r.radius, r.cx + r.radius, r.cy + r.radius),
             RectF(r.cx - hub, r.cy - hub, r.cx + hub, r.cy + hub), sync, null, p.texts, number, prev, next, home, spin = p.spin))
