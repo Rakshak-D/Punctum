@@ -9,6 +9,10 @@ Punctum is an Android app and two home-screen widgets for people who commit code
 
 A *punctum* is the small hole made by a point. It was also a medieval quarter of an hour, and the plainest single note of a chant. This app is all three.
 
+[![Download Punctum 3.0.0 for Android (APK)](https://img.shields.io/badge/Download_for_Android-Punctum_3.0.0_APK-0C1638?style=for-the-badge&labelColor=33466F)](https://github.com/Rakshak-D/Punctum/releases/download/v3.0.0/Punctum-3.0.0.apk)
+
+**[Download Punctum-3.0.0.apk](https://github.com/Rakshak-D/Punctum/releases/download/v3.0.0/Punctum-3.0.0.apk)** · 1.6 MB · Android 8.0 or newer · [checksum](https://github.com/Rakshak-D/Punctum/releases/download/v3.0.0/SHA256SUMS) · [what is new](https://github.com/Rakshak-D/Punctum/releases/tag/v3.0.0)
+
 <p>
   <img src="docs/screenshots/day.png" width="24%" alt="A day as a disc with a hole for each commit">
   <img src="docs/screenshots/day-point.png" width="24%" alt="The same day with its point marked">
@@ -25,7 +29,7 @@ The pictures use a made-up account on an Android 14 emulator. The widget close-u
 
 ## Install
 
-Punctum needs Android 8.0 (API 26) or newer. Download `Punctum-3.0.0.apk` and `SHA256SUMS` from the [latest release](https://github.com/Rakshak-D/Punctum/releases/latest), check it, and install it.
+Punctum needs Android 8.0 (API 26) or newer. Download [`Punctum-3.0.0.apk`](https://github.com/Rakshak-D/Punctum/releases/download/v3.0.0/Punctum-3.0.0.apk) and [`SHA256SUMS`](https://github.com/Rakshak-D/Punctum/releases/download/v3.0.0/SHA256SUMS), check the file, and open it on the phone or install it with `adb`. Every version is on the [releases page](https://github.com/Rakshak-D/Punctum/releases).
 
 ```sh
 sha256sum -c SHA256SUMS                     # the checksum file is attached to the release
