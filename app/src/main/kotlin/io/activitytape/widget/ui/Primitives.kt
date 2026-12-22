@@ -12,6 +12,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
@@ -24,9 +25,11 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -64,6 +67,10 @@ internal fun Modifier.focusMark(): Modifier {
     return onFocusChanged { focused = it.isFocused }.then(if (focused) Modifier.border(4.dp, c.sheet, RoundedCornerShape(10.dp)).border(2.dp, c.ink, RoundedCornerShape(10.dp)) else Modifier)
 }
 
+/** A page with a sheet laid over it: still drawn, but out of reach of a screen reader and a keyboard until the sheet is lifted. */
+fun Modifier.beneath(covered: Boolean): Modifier =
+    (if (covered) clearAndSetSemantics { } else this).focusProperties { onEnter = { if (covered) cancelFocusChange() } }.focusGroup()
+
 /** A press sinks a little and never moves its neighbours. */
 @Composable
 fun Modifier.pressable(enabled: Boolean = true, role: Role? = Role.Button, label: String? = null, action: String? = null, onClick: () -> Unit): Modifier {
@@ -78,7 +85,7 @@ fun Modifier.pressable(enabled: Boolean = true, role: Role? = Role.Button, label
 /** A round control the size of a finger: a glyph alone, always with a spoken name. */
 @Composable
 fun GlyphButton(glyph: Glyph, label: String, modifier: Modifier = Modifier, color: Color = LocalPrint.current.ink, size: Dp = 22.dp, enabled: Boolean = true, turn: Float = 0f, onClick: () -> Unit) =
-    Box(modifier.size(48.dp).pressable(enabled, label = label, onClick = onClick), Alignment.Center) { GlyphArt(glyph, color.copy(alpha = if (enabled) color.alpha else 0.35f), Modifier.size(size), turn) }
+    Box(modifier.size(48.dp).pressable(enabled, label = label, onClick = onClick), Alignment.Center) { GlyphArt(glyph, color, Modifier.size(size).alpha(if (enabled) 1f else 0.35f), turn) }
 
 @Composable
 fun PillButton(label: String, modifier: Modifier = Modifier, filled: Boolean = true, enabled: Boolean = true, glyph: Glyph? = null, onClick: () -> Unit) {

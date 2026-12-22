@@ -46,7 +46,8 @@ class TapeArt(private val context: Context, private val density: Float, private 
 
         // ---------- the tape ----------
         val sheet = p.on(Layer.SHEET); val ink = p.on(Layer.INK)
-        val rim = p.pen(dp(1f), 0.55f)          // keeps a hole legible when the wallpaper behind it matches the paper
+        // Keeps a hole legible when the wallpaper behind it matches the paper. It runs round the outside, so the hole stays open however small it is.
+        val rimW = min(dp(1f), unit * 0.14f); val rim = p.pen(rimW, 0.55f)
         val fine = p.fill(0.36f); val solid = p.fill()
         val sel = days.indexOf(m.selected)
         for (i in 0 until cols) {
@@ -60,7 +61,7 @@ class TapeArt(private val context: Context, private val density: Float, private 
                 val n = day.perTrack[t]; val y = cy(t)
                 if (n == 0) { ink.drawCircle(cx(i), y, if (i == sel) max(dp(1.1f), unit * 0.13f) else max(dp(0.7f), unit * 0.07f), if (i == sel) solid else fine); continue }
                 if (i == sel) ink.drawCircle(cx(i), y, size(n) + dp(0.5f), solid)
-                else { sheet.drawCircle(cx(i), y, size(n), p.punch); ink.drawCircle(cx(i), y, size(n), rim) }
+                else { sheet.drawCircle(cx(i), y, size(n), p.punch); ink.drawCircle(cx(i), y, min(size(n), unit * 0.5f - rimW) + rimW / 2, rim) }
             }
             m.points[d]?.let { pt ->
                 val y = cy(trackOf(Ist.hour(pt.epochMs))); val r = max(unit * 0.42f, dp(2f))
@@ -89,15 +90,15 @@ class TapeArt(private val context: Context, private val density: Float, private 
 
         // ---------- words, number and controls ----------
         val word = when { m.needsAccount -> "no account"; a == null -> "not read yet"; !a.known(m.selected) -> "so far"; m.label == "1" -> "commit"; else -> "commits" }
-        fun date(baseline: Float, maxW: Float) {
+        fun date(baseline: Float, maxW: Float, x: Float = pad) {
             val t = p.type(13f, 640)
             val s = listOf(if (m.isToday) "Today" else dateline(m.selected), "${m.selected.dayOfMonth} ${m.selected.format(MONTH)}").firstOrNull { t.measureText(it) <= maxW } ?: return
-            p.text(Layer.INK, s, pad, baseline, t)
+            p.text(Layer.INK, s, x, baseline, t)
         }
         fun syncWidth(always: Boolean) = m.status(always).let { if (it.isEmpty()) 0f else p.type(12f).measureText(it) + dp(6f) } + dp(16f)
         /** The refresh glyph, and its word when there is one. Its touch area reaches the nearest edges. */
-        fun sync(x: Float, baseline: Float, right: Boolean, always: Boolean, maxW: Float): RectF {
-            val said = m.status(always); val g = dp(16f); val y = baseline - p.sp(4.4f)
+        fun sync(x: Float, baseline: Float, right: Boolean, always: Boolean, maxW: Float, bare: Boolean = false): RectF {
+            val said = if (bare) "" else m.status(always); val g = dp(16f); val y = baseline - p.sp(4.4f)
             val t = p.fit(p.type(12f, if (m.wrong || m.stale) 720 else 560, align = if (right) Paint.Align.RIGHT else Paint.Align.LEFT), said, max(dp(12f), maxW - g - dp(6f)))
             val tw = if (said.isEmpty()) 0f else t.measureText(said) + dp(6f)
             val gx = if (right) x - tw - g / 2 else x + g / 2
@@ -116,14 +117,24 @@ class TapeArt(private val context: Context, private val density: Float, private 
             }
             Kind.SMALL -> {
                 val base = pad + p.sp(10f)
-                date(base, W - 2 * pad - syncWidth(false) - dp(12f))
-                syncRect = sync(W - pad, base, true, false, W * 0.6f)
                 val bottom = if (squat) tape.top - dp(9f) else tape.top - p.sp(12f) - dp(12f)
-                number = p.number(Layer.INK, m.label, pad, base + dp(9f), bottom - base - dp(9f), W * 0.62f)
                 val t = p.type(12.5f, 600)
-                if (squat) { if (number.right + dp(8f) + t.measureText(word) <= W - pad) p.text(Layer.INK, word, number.right + dp(8f), bottom, t) }
-                else p.text(Layer.INK, word, pad, bottom + p.sp(14f), p.fit(t, word, W - 2 * pad))
-                hero = RectF(0f, syncRect.bottom, W, tape.top - dp(4f))
+                if (squat && bottom - base - dp(9f) < dp(22f)) {
+                    // Too low for a line above the figure: the figure takes the whole height and the words stand beside it.
+                    number = p.number(Layer.INK, m.label, pad, pad, bottom - pad, W * 0.46f)
+                    syncRect = sync(W - pad, base, true, false, 0f, bare = true)
+                    val x = number.right + dp(9f)
+                    date(base, W - pad - dp(26f) - x, x)
+                    listOf(m.status(), word).firstOrNull { it.isNotEmpty() && t.measureText(it) <= W - pad - x }?.let { p.text(Layer.INK, it, x, bottom, t) }
+                    hero = RectF(0f, 0f, syncRect.left, tape.top - dp(4f))
+                } else {
+                    date(base, W - 2 * pad - syncWidth(false) - dp(12f))
+                    syncRect = sync(W - pad, base, true, false, W * 0.6f)
+                    number = p.number(Layer.INK, m.label, pad, base + dp(9f), bottom - base - dp(9f), W * 0.62f)
+                    if (squat) { if (number.right + dp(8f) + t.measureText(word) <= W - pad) p.text(Layer.INK, word, number.right + dp(8f), bottom, t) }
+                    else p.text(Layer.INK, word, pad, bottom + p.sp(14f), p.fit(t, word, W - 2 * pad))
+                    hero = RectF(0f, syncRect.bottom, W, tape.top - dp(4f))
+                }
             }
             Kind.WIDE -> {
                 val base = pad + p.sp(10f); date(base, leftZone)

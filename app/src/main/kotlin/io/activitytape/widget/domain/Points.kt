@@ -14,6 +14,9 @@ data class Point(val day: LocalDate, val sha: String, val repo: String, val mess
     companion object { fun of(c: Commit, note: String = "") = Point(c.day, c.sha, c.repo, c.message, c.url, c.epochMs, note) }
 }
 
+/** Yesterday, if there was work in it and nobody has said yet what it was for. */
+fun leftOpen(a: Activity, points: Map<LocalDate, Point>): LocalDate? = a.today.minusDays(1).takeIf { a.count(it) > 0 && it !in points }
+
 /** The days a person may want to tell someone about. */
 enum class Span(val title: String) {
     YESTERDAY("Yesterday"), WEEK("7 days"), MONTH("This month");

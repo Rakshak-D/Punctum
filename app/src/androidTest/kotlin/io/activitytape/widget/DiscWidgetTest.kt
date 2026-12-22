@@ -51,10 +51,18 @@ class DiscWidgetTest {
                 check(g.texts.all { bounds.contains(it) }, "text leaves the widget")
                 val others = g.texts.filter { it != g.number }
                 check(others.indices.none { i -> (i + 1 until others.size).any { j -> overlap(others[i], others[j]) } }, "text overlaps text")
-                // No label may sit on the rings: only the count belongs inside the disc.
-                val cx = g.tape.centerX(); val cy = g.tape.centerY(); val rad = g.tape.width() / 2
-                check(others.none { t -> val nx = cx.coerceIn(t.left, t.right); val ny = cy.coerceIn(t.top, t.bottom); hypot(nx - cx, ny - cy) < rad - 1f }, "text sits on the rings")
-                check(g.tape.width() >= (if (kind == Kind.STRIP) 28 else 36) * density, "the disc is too small to read")
+                if (kind == Kind.STRIP) check(g.texts.none { overlap(it, g.tape) }, "text overlaps the day's line")
+                else {
+                    // Holes lie between the hub and the rim, so words and figures are either wholly in the hub or wholly off the disc.
+                    val cx = g.tape.centerX(); val cy = g.tape.centerY(); val rad = g.tape.width() / 2
+                    check(g.texts.none { t ->
+                        val nearest = hypot(cx.coerceIn(t.left, t.right) - cx, cy.coerceIn(t.top, t.bottom) - cy)
+                        val farthest = hypot(maxOf(cx - t.left, t.right - cx), maxOf(cy - t.top, t.bottom - cy))
+                        nearest < rad - 1f && farthest > rad * 0.5f + 1f
+                    }, "text sits among the holes")
+                    check(others.none { overlap(it, g.number) }, "a word touches the number")
+                }
+                check(g.tape.width() >= (if (kind == Kind.STRIP) 28 else 36) * density, if (kind == Kind.STRIP) "the day's line is too short to read" else "the disc is too small to read")
                 check(g.tape.left >= 0 && g.tape.top >= 0 && g.tape.right <= g.w && g.tape.bottom <= g.h, "the disc is cut off")
                 if (m.activity != null && kind != Kind.STRIP) check(g.number.height() >= 9 * density, "the count is missing or unreadably small")
                 check(g.hero.height() >= 10 * density && g.hero.width() > 0, "nothing to tap to open the app")

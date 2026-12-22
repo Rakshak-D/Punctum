@@ -22,7 +22,7 @@ fun AboutScreen(onClose: () -> Unit) = Sheet("Punctum", onClose) {
     Para("A punctum is the small hole made by a point. In the Middle Ages it was also a quarter of an hour, and the plainest single note of a chant. This app is all three.")
 
     Section("Reading the disc")
-    Key("Each hole is a commit, at its own minute. The hour runs clockwise from midnight.") { body(c); val r = small(); for (m in listOf(575f, 640f, 1290f, 1350f)) drawCircle(c.lit, 3.4.dp.toPx(), Offset(r.x(m), r.y(m))) }
+    Key("Each hole is a commit, at its own minute. The hours run clockwise from midnight.") { body(c); val r = small(); for (m in listOf(575f, 640f, 1290f, 1350f)) drawCircle(c.lit, 3.4.dp.toPx(), Offset(r.x(m), r.y(m))) }
     Key("The day has eight watches of three hours. In each, holes start by the hub and climb to the rim, so a full day draws eight arms.") { body(c); val r = small(); for (q in Rosette.QUARTERS) drawCircle(c.lit, 0.9.dp.toPx(), Offset(r.x(q), r.y(q))) }
     Key("The small pricks are quarter hours. The ones not there yet have not happened.") { body(c); val r = small(); for (q in Rosette.QUARTERS) if (q < 800f) drawCircle(c.lit, 1.dp.toPx(), Offset(r.x(q), r.y(q))) }
     Key("The point of the day: the one commit you chose.") { body(c); val r = small(); val at = Offset(r.x(1290f), r.y(1290f)); drawCircle(c.spot, 7.dp.toPx(), at, style = androidx.compose.ui.graphics.drawscope.Stroke(1.6.dp.toPx())); drawCircle(c.spot, 4.dp.toPx(), at) }

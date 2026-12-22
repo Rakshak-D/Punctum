@@ -6,12 +6,15 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
@@ -120,12 +123,12 @@ fun DayPage(a: Activity, points: Map<LocalDate, Point>, dial: Dial, now: Float, 
     val words: LazyListScope.() -> Unit = {
         item("voice") {
             Voice(a, date, day, point, reading, Modifier.fillMaxWidth().padding(horizontal = Inset).padding(top = 10.dp, bottom = 8.dp),
-                onPoint = { punch(); actions.onPoint(it) }, onReason = { actions.onReason(date, it) })
+                onPoint = { punch(); actions.onPoint(it) }, onReason = { actions.onReason(date, it) }, open = leftOpen(a, points).takeIf { date == today && day.count == 0 }) { step(-1) }
         }
         items(day.commits, key = { it.key }) { c -> CommitRow(c, clock(c.epochMs), marked = c.key == point?.key, lit = c.key == reading?.key) { punch(); actions.onPoint(c) } }
-        if (a.isQuiet(date)) {
+        if (a.isQuiet(date) || (date == today && day.count == 0)) {
             val earlier = a.latestBefore(date, 6)
-            if (earlier.isNotEmpty()) item("before") { Txt("Before that", Type.title(19.sp), Modifier.padding(horizontal = Inset).padding(top = 12.dp, bottom = 4.dp).semantics { heading() }) }
+            if (earlier.isNotEmpty()) item("before") { Txt("Before that", Type.title(19.sp), Modifier.fillMaxWidth().padding(horizontal = Inset).padding(top = 12.dp, bottom = 4.dp).semantics { heading() }) }
             items(earlier, key = { "e" + it.key }) { c -> CommitRow(c, "${whenLabel(c.day, today)}, ${clock(c.epochMs)}", marked = false, lit = false, onPoint = null) }
         }
         item("end") { Spacer(Modifier.height(20.dp)) }
@@ -163,7 +166,7 @@ internal fun Title(text: String, notice: String?, onSettings: (() -> Unit)?) {
 
 private fun lastRead(a: Activity): String {
     val at = a.snapshot.fetchedMs; val label = whenLabel(Ist.day(at), a.today)
-    return (if (label.isEmpty()) "" else "$label, ") + clock(at)
+    return (if (label.isEmpty()) "" else "${if (label == "Yesterday") "yesterday" else label}, ") + clock(at)
 }
 
 /** Said only when what is on screen may not be the whole truth. */
@@ -182,7 +185,7 @@ private fun notice(a: Activity, sync: SyncState): String? = when {
  * being turned or played they read out whatever is passing the comb.
  */
 @Composable
-private fun Voice(a: Activity, date: LocalDate, day: Day, point: Point?, reading: Commit?, modifier: Modifier, onPoint: (Commit) -> Unit, onReason: (String) -> Unit) {
+private fun Voice(a: Activity, date: LocalDate, day: Day, point: Point?, reading: Commit?, modifier: Modifier, onPoint: (Commit) -> Unit, onReason: (String) -> Unit, open: LocalDate?, onOpen: () -> Unit) {
     val c = LocalPrint.current; val today = a.today; val name = nameOf(date, today)
     Column(modifier.heightIn(min = 104.dp)) {
         when {
@@ -208,7 +211,7 @@ private fun Voice(a: Activity, date: LocalDate, day: Day, point: Point?, reading
             }
             !a.known(date) -> {
                 Txt("Not read yet", Type.voice()); Spacer(Modifier.height(6.dp))
-                Txt("Punctum has not seen this day, so it cannot say whether it was quiet.", Type.body(), color = c.soft)
+                Txt(if (date == today) "Punctum has not looked at today." else "Punctum has not seen this day, so it cannot say whether it was quiet.", Type.body(), color = c.soft)
             }
             date == today -> {
                 Txt("Nothing yet today", Type.voice()); Spacer(Modifier.height(6.dp))
@@ -216,6 +219,10 @@ private fun Voice(a: Activity, date: LocalDate, day: Day, point: Point?, reading
                 Txt(if (run.current > 1) "${run.current}${if (run.capped) "+" else ""} days in a row up to yesterday." else "The disc is blank until the first commit.", Type.body(), color = c.soft)
             }
             else -> { Txt("A rest", Type.voice()); Spacer(Modifier.height(6.dp)); Txt("No commits on ${date.format(LONG)}. Music needs those too.", Type.body(), color = c.soft) }
+        }
+        // A day often ends after midnight, and the question should not leave with it.
+        if (open != null && reading == null) Box(Modifier.heightIn(min = 48.dp).pressable(onClick = onOpen), Alignment.CenterStart) {
+            Txt("What was the point of ${nameOf(open, today)}?", Type.strong(16.sp).copy(textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline))
         }
     }
 }
@@ -227,11 +234,16 @@ private fun Reason(point: Point, onReason: (String) -> Unit) {
     var editing by rememberSaveable(point.key) { mutableStateOf(false) }
     var text by rememberSaveable(point.key) { mutableStateOf(point.note) }
     if (editing) {
-        val focus = remember { FocusRequester() }
+        val focus = remember { FocusRequester() }; val whole = remember { BringIntoViewRequester() }
         LaunchedEffect(Unit) { focus.requestFocus() }
+        // The keyboard rises over the page; the buttons go with the words, not under it.
+        val keyboard = WindowInsets.ime.getBottom(LocalDensity.current)
+        LaunchedEffect(keyboard, text) { whole.bringIntoView() }
         fun save() { onReason(text); editing = false }
-        Field(text, { text = it.take(Repository.REASON) }, "Why did it matter?", Modifier.focusRequester(focus), prose = true, onDone = ::save)
-        Row(Modifier.padding(top = 10.dp), Arrangement.spacedBy(8.dp)) { PillButton("Keep", onClick = ::save); PillButton("Cancel", filled = false) { text = point.note; editing = false } }
+        Column(Modifier.bringIntoViewRequester(whole).padding(bottom = 8.dp)) {
+            Field(text, { text = it.take(Repository.REASON) }, "Why did it matter?", Modifier.focusRequester(focus), prose = true, onDone = ::save)
+            Row(Modifier.padding(top = 10.dp), Arrangement.spacedBy(8.dp)) { PillButton("Keep", onClick = ::save); PillButton("Cancel", filled = false) { text = point.note; editing = false } }
+        }
     } else Box(Modifier.heightIn(min = 48.dp).pressable(label = if (point.note.isEmpty()) "Say why it mattered" else "Why: ${point.note}. Edit.") { text = point.note; editing = true }, Alignment.CenterStart) {
         if (point.note.isEmpty()) Txt("Say why it mattered", Type.strong(16.sp).copy(textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline), color = c.ink)
         else Txt(point.note, Type.body(17.sp), color = c.ink)

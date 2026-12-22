@@ -6,6 +6,7 @@ import android.graphics.Paint
 import android.graphics.RectF
 import io.activitytape.widget.art.Rosette
 import io.activitytape.widget.domain.*
+import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sqrt
@@ -45,8 +46,8 @@ class DiscArt(private val context: Context, private val density: Float, private 
             p.on(Layer.SPOT).drawCircle(x, y, hole * 1.75f, p.pen(max(p.dp(1.1f), hole * 0.3f))); p.on(Layer.SPOT).drawCircle(x, y, hole * 1.1f, p.fill())
         }
         val size = r.radius * 0.40f
-        // The word needs room to be read; on the smallest discs the number has the hub to itself.
-        val label = p.type(11.5f, 600, align = Paint.Align.CENTER); val spoken = label.measureText(word) <= r.radius * 0.86f && r.radius >= p.dp(50f)
+        // The word has to lie wholly in the hub, clear of the holes; on the smallest discs the number has the hub to itself.
+        val label = p.type(11.5f, 600, align = Paint.Align.CENTER); val spoken = hypot(label.measureText(word) / 2, size / 2 + p.sp(11.5f)) <= r.inner
         val top = r.cy - size / 2 - if (spoken) p.sp(5.5f) else 0f
         val number = p.number(Layer.LIT, m.label, r.cx, top, size, r.radius * 0.74f, centred = true)
         if (spoken) p.text(Layer.LIT, word, r.cx, top + size + p.sp(14f), label)
@@ -83,10 +84,11 @@ class DiscArt(private val context: Context, private val density: Float, private 
         p.sheet()
         val pad = p.dp(14f); val a = m.activity
         val tall = min(p.H - 2 * pad, p.dp(44f)); val number = p.number(Layer.INK, m.label, pad, (p.H - tall) / 2, tall, p.W * 0.24f)
-        val tap = p.dp(40f)
+        // The narrowest strips give up some of the space around things so that the line itself can still be read.
+        val slim = p.W < p.dp(150f); val tap = p.dp(if (slim) 30f else 40f)
         val sync = RectF(p.W - tap, 0f, p.W, p.H)
-        p.refresh(Layer.INK, p.W - p.dp(22f), p.H / 2, p.dp(18f), m.loading)
-        val left = max(number.right + p.dp(16f), pad + p.W * 0.20f); val right = p.W - tap - p.dp(8f)
+        p.refresh(Layer.INK, p.W - p.dp(if (slim) 18f else 22f), p.H / 2, p.dp(if (slim) 15f else 18f), m.loading)
+        val left = max(number.right + p.dp(if (slim) 9f else 16f), pad + p.W * 0.20f); val right = p.W - tap - p.dp(if (slim) 1f else 8f)
         val roomy = p.H >= p.dp(56f)
         val y = if (roomy) p.H / 2 + p.sp(9f) else p.H / 2
         if (roomy) {
@@ -124,7 +126,7 @@ class DiscArt(private val context: Context, private val density: Float, private 
             next = slot(1).takeIf { !m.isToday }?.also { p.glyph(Layer.INK, '>', it.centerX(), mid, g) }
         }
         if (slots == 3 && !m.isToday && a != null) home = RectF(right - ctrl + p.dp(10f), bottom - ctrl, right + p.dp(10f), bottom).also { p.glyph(Layer.INK, '|', it.centerX(), mid, g) }
-        else if (slots >= 1) {
+        else if (slots >= 1 && right - ctrl + p.dp(10f) >= (next?.right ?: 0f)) { // a step towards today comes before a refresh, which today has
             sync = RectF(right - ctrl + p.dp(10f), bottom - ctrl, right + p.dp(10f), bottom)
             p.refresh(Layer.INK, sync.centerX(), mid, g, m.loading)
         }

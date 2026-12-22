@@ -7,7 +7,7 @@ Punctum has been rethought from the beginning. It used to count commits. Now it 
 **New**
 - **The day is a disc.** One hole for each commit at its own minute, on eight arms of three hours. Drag it round to read commit by commit, and on into other days.
 - **It plays.** Touch the number and the day sounds like a music box. Each part of the day has the scale of a raga for those hours. All sound is made on the phone, only when asked for, and never on a silent phone without headphones.
-- **The point of the day.** Mark one commit, and say why if you like. Points are kept on the phone after the 180-day history has moved on, and they survive clearing the cache.
+- **The point of the day.** Mark one commit, and say why if you like. Work past midnight and yesterday's question is still offered. Points are kept on the phone after the 180-day history has moved on, and they survive clearing the cache.
 - **The roll.** All 180 days on one long strip in place of four pages of charts. Search messages, follow a repository, or pick a part of the day.
 - **Tell someone what you did.** A plain summary of yesterday, 7 days or this month to copy or share.
 - **Twelve papers**, one for each month, by day and by night.

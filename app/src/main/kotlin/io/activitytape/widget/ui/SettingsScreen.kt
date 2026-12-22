@@ -14,6 +14,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -120,11 +123,13 @@ fun SettingsScreen(prefs: Prefs, sync: SyncState, snapshot: Snapshot?, activity:
 /** A full page laid over the others. */
 @Composable
 internal fun Sheet(title: String, onClose: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
-    val c = LocalPrint.current
-    Column(Modifier.fillMaxSize().background(c.sheet).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Vertical)), horizontalAlignment = Alignment.CenterHorizontally) {
+    val c = LocalPrint.current; val close = remember { FocusRequester() }
+    LaunchedEffect(Unit) { close.requestFocus() }                // for a keyboard; under a finger nothing takes focus
+    // Touches stop here, or the bare parts of the sheet would press what lies beneath it.
+    Column(Modifier.fillMaxSize().pointerInput(Unit) {}.background(c.sheet).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Vertical)), horizontalAlignment = Alignment.CenterHorizontally) {
         Row(Modifier.widthIn(max = 680.dp).fillMaxWidth().padding(start = Inset, end = 6.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Txt(title, Type.voice(), Modifier.weight(1f).semantics { heading() })
-            GlyphButton(Glyph.CLOSE, "Close", onClick = onClose)
+            GlyphButton(Glyph.CLOSE, "Close", Modifier.focusRequester(close), onClick = onClose)
         }
         Column(Modifier.widthIn(max = 680.dp).fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = Inset).padding(bottom = 36.dp), content = content)
     }

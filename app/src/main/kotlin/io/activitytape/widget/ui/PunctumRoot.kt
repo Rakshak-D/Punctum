@@ -48,7 +48,7 @@ fun PunctumRoot(vm: MainViewModel, requestedDay: LocalDate?, onDayConsumed: () -
     Printed((if (page == Page.DAY) dial.date(today) else today).monthValue) {
         val c = LocalPrint.current
         Box(Modifier.fillMaxSize().background(c.sheet)) {
-            Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top)).imePadding()) {
+            Column(Modifier.beneath(settingsOpen || aboutOpen).fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top)).imePadding()) {
                 Box(Modifier.weight(1f).fillMaxWidth(), Alignment.TopCenter) {
                     Box(Modifier.widthIn(max = if (page == Page.DAY) 1100.dp else 680.dp).fillMaxSize()) {
                         when {
@@ -73,7 +73,7 @@ fun PunctumRoot(vm: MainViewModel, requestedDay: LocalDate?, onDayConsumed: () -
             val rise = if (reduce) snap<androidx.compose.ui.unit.IntOffset>() else tween(300, easing = FastOutSlowInEasing)
             AnimatedVisibility(settingsOpen, enter = slideInVertically(rise) { it }, exit = slideOutVertically(rise) { it }) {
                 BackHandler(enabled = !aboutOpen) { settingsOpen = false }
-                SettingsScreen(prefs, sync, snapshot, activity, points, vm, { aboutOpen = true }) { settingsOpen = false }
+                Box(Modifier.beneath(aboutOpen)) { SettingsScreen(prefs, sync, snapshot, activity, points, vm, { aboutOpen = true }) { settingsOpen = false } }
             }
             AnimatedVisibility(aboutOpen, enter = slideInVertically(rise) { it }, exit = slideOutVertically(rise) { it }) {
                 BackHandler { aboutOpen = false }

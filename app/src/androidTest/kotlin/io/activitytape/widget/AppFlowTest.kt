@@ -9,7 +9,6 @@ import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
 import io.activitytape.widget.domain.Ist
-import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Test
@@ -37,6 +36,8 @@ class AppFlowTest {
             try { shot("FAILED_$name") } catch (_: Throwable) {}
             try { device.dumpWindowHierarchy(File(File(ctx.getExternalFilesDir(null), "shots").apply { mkdirs() }, "FAILED_$name.xml")) } catch (_: Throwable) {}
         }
+        // Not in an @After, which would tidy up before the picture is taken.
+        override fun finished(d: org.junit.runner.Description?) { sandbox.exit(); device.executeShellCommand("svc power stayon false") }
     }
 
     @Before fun seed() {
@@ -52,8 +53,6 @@ class AppFlowTest {
         if (!shown(45_000)) { device.pressHome(); ctx.startActivity(launch) }
         assertTrue("app did not come up", shown(60_000))
     }
-
-    @After fun restore() { sandbox.exit(); device.executeShellCommand("svc power stayon false") }
 
     /** Finds [sel] and waits until its bounds stop changing, so a click is never aimed at a page that is still sliding in. */
     private fun stable(sel: androidx.test.uiautomator.BySelector): androidx.test.uiautomator.UiObject2? {
@@ -139,8 +138,11 @@ class AppFlowTest {
 
     @Test fun settingsPersistTheAppearanceAndThePaper() {
         stable(By.pkg(pkg).desc("Settings"))!!.click(); says("Whose commits"); shot("app_settings")
-        val sheet = stable(By.pkg(pkg).scrollable(true))!!
-        fun reach(sel: androidx.test.uiautomator.BySelector) = device.findObject(sel) ?: sheet.scrollUntil(androidx.test.uiautomator.Direction.DOWN, Until.findObject(sel))
+        assertTrue("the disc can still be reached under Settings", device.wait(Until.gone(disc), PATIENCE))
+        // Pulled at the speed of a hand. UiAutomator's own speed is over in 70 ms, and a slow emulator then sends no movement between down and up.
+        fun reach(sel: androidx.test.uiautomator.BySelector) {
+            repeat(10) { if (device.hasObject(sel)) return; stable(By.pkg(pkg).scrollable(true))!!.scroll(androidx.test.uiautomator.Direction.DOWN, 0.6f, 1500); device.waitForIdle() }
+        }
         reach(By.pkg(pkg).text("Night")); stable(By.pkg(pkg).text("Night"))!!.click()
         waitFor("dark was not kept") { ctx.app().settings.theme == "dark" }
         val neem = By.pkg(pkg).descStartsWith("Neem")

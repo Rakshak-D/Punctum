@@ -81,10 +81,7 @@ class Repository(private val app: PunctumApp) {
     /** Marks [c] as the point of its day, or takes the mark back if it already is. */
     fun togglePoint(c: Commit) {
         val login = app.settings.login
-        val had = app.pointStore.read(login)[c.day]
-        if (had?.key == c.key) app.pointStore.remove(login, c.day)
-        // A reason belongs to the commit it was written about, so choosing another commit starts without one.
-        else app.pointStore.put(login, Point.of(c))
+        app.pointStore.toggle(login, c)
         pointsChanged(login)
     }
 
@@ -92,8 +89,7 @@ class Repository(private val app: PunctumApp) {
 
     fun setReason(day: LocalDate, reason: String) {
         val login = app.settings.login
-        val p = app.pointStore.read(login)[day] ?: return
-        app.pointStore.put(login, p.copy(note = reason.trim().take(REASON)))
+        app.pointStore.say(login, day, reason.trim().take(REASON))
         pointsChanged(login)
     }
 

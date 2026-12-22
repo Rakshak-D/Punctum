@@ -102,9 +102,17 @@ class WidgetRenderTest {
             shoot("widget_wide_$tag", 320f, 140f, night)
             shoot("widget_tall_$tag", 320f, 300f, night)
             if (!night) {
-                // The picker previews come from real RemoteViews with the same synthetic data as the gallery.
-                shoot("picker_tape", 320f, 140f, false, transparent = true)
-                shoot("picker_disc", 150f, 150f, false, design = Design.DISC, transparent = true)
+                // The picker previews and the README's pictures come from real RemoteViews, on one paper and with some points kept.
+                val stock = app.settings.stock; app.settings.stock = "marigold"
+                val a = Activity(app.repository.current()!!, today)
+                for (ago in listOf(1L, 2, 4, 5, 8, 9, 13, 17, 20)) a.day(today.minusDays(ago)).commits.let { if (it.isNotEmpty()) app.pointStore.put("fixture", Point.of(it[it.size / 2])) }
+                for (clear in listOf(true, false)) {
+                    val name = if (clear) "picker" else "readme"
+                    shoot("${name}_tape", 320f, 140f, false, transparent = clear)
+                    shoot("${name}_disc", 150f, 150f, false, design = Design.DISC, transparent = clear)
+                }
+                shoot("readme_disc_wide", 320f, 140f, false, design = Design.DISC)
+                app.pointStore.read("fixture").keys.forEach { app.pointStore.remove("fixture", it) }; app.settings.stock = stock
             }
             // The cramped end of each layout, where text is most likely to collide.
             shoot("widget_squat_$tag", 110f, 110f, night)
@@ -323,8 +331,12 @@ class WidgetRenderTest {
                 for (t in 0 until 8) {
                     val y = g.tape.top + rowH * (t + 0.5f)
                     assertTrue("$msg: watch $t is read", alpha(ink, g.tape.left + colW * (col + 0.5f), y) > 128)
-                    assertEquals("$msg: a neighbouring column is not", 0, alpha(ink, g.tape.left + colW * (other + 0.5f), y))
-                    if (act.day(g.days[other]).perTrack[t] > 0) assertTrue("$msg: a hole with work in it is really a hole", alpha(sheet, g.tape.left + colW * (other + 0.5f), y) < 40)
+                    // An empty hour elsewhere is a faint prick of the same ink; an hour with work in it is a hole, with neither ink nor paper.
+                    val beside = alpha(ink, g.tape.left + colW * (other + 0.5f), y)
+                    if (act.day(g.days[other]).perTrack[t] > 0) {
+                        assertEquals("$msg: a neighbouring hole is not filled in", 0, beside)
+                        assertTrue("$msg: a hole with work in it is really a hole", alpha(sheet, g.tape.left + colW * (other + 0.5f), y) < 40)
+                    } else assertTrue("$msg: an empty hour beside it stays faint, was $beside", beside <= 100)
                 }
                 assertTrue("$msg: upper pawl", alpha(ink, g.tape.left + colW * (col + 0.5f), g.tape.top - 3f * density) > 128)
                 assertTrue("$msg: lower pawl", alpha(ink, g.tape.left + colW * (col + 0.5f), g.tape.bottom + 3f * density) > 128)

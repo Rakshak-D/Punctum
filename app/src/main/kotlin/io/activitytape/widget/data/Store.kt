@@ -95,7 +95,7 @@ class Settings(private val p: SharedPreferences) {
         set(v) { p.edit { putString("stock", v) } }
     var sound: Boolean get() = p.getBoolean("sound", true); set(v) { p.edit { putBoolean("sound", v) } }
     var haptics: Boolean get() = p.getBoolean("haptics", true); set(v) { p.edit { putBoolean("haptics", v) } }
-    /** Name of a repository holding a Deep-ML `progress.json`. Empty (the default) means the Trail page is off. */
+    /** Name of a repository holding a Deep-ML `progress.json`. Empty (the default) means its problems are not read. */
     var learningRepo: String get() = p.getString("learning_repo", "") ?: ""; set(v) { p.edit { putString("learning_repo", v.trim()) } }
     val hasLearningRepo: Boolean get() = p.contains("learning_repo")
     /** Hours between background syncs; 0 = manual only. */
@@ -214,6 +214,24 @@ class PointStore(private val dir: File) {
     @Synchronized fun put(login: String, point: Point) { load().getOrPut(login.lowercase()) { HashMap() }[point.day] = point; save() }
     @Synchronized fun remove(login: String, day: LocalDate) { if (load()[login.lowercase()]?.remove(day) != null) save() }
 
+    /** What was said about commits that are no longer the point, for as long as the app is running. */
+    private val said = HashMap<String, String>()
+
+    /**
+     * Makes [c] the point of its day, or takes the mark back if it already is. A reason belongs to the commit it was written
+     * about, so another commit starts without one; but a slip of the finger is put right by touching the first ring again.
+     */
+    @Synchronized fun toggle(login: String, c: Commit) {
+        val had = load()[login.lowercase()]?.get(c.day)
+        if (had != null && had.note.isNotEmpty()) said["${login.lowercase()}/${had.key}"] = had.note
+        if (had?.key == c.key) remove(login, c.day) else put(login, Point.of(c, said["${login.lowercase()}/${c.key}"].orEmpty()))
+    }
+
+    @Synchronized fun say(login: String, day: LocalDate, why: String) {
+        val p = load()[login.lowercase()]?.get(day) ?: return
+        said.remove("${login.lowercase()}/${p.key}"); put(login, p.copy(note = why))
+    }
+
     private fun save() {
         val accounts = JSONObject()
         for ((login, points) in load()) accounts.put(login, JSONArray().also { a -> points.values.sortedBy { it.day }.forEach {
@@ -227,7 +245,7 @@ class PointStore(private val dir: File) {
             val copy = File(dir, "points.json.bak.tmp")
             file.copyTo(copy, overwrite = true)
             Files.move(copy.toPath(), backup.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
-        }
+        } else if (file.isFile) file.copyTo(File(dir, "points.json.unread"), overwrite = true)   // not understood is not the same as worthless
         Files.move(tmp.toPath(), file.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
     }
 }

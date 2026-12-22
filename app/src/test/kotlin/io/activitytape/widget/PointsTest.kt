@@ -42,6 +42,31 @@ class PointsTest {
         assertTrue(PointStore(d).read("me").values.any { it.message == "first" })
     }
 
+    @Test fun aSlipOfTheFingerDoesNotCostTheReason() {
+        val d = dir(); val s = PointStore(d); val right = c(t, 9, "The one"); val wrong = c(t, 10, "Another")
+        s.toggle("me", right); s.say("Me", t, "It took all week.")
+        s.toggle("me", wrong); assertEquals("a reason stays with its own commit", "", s.read("me")[t]!!.note)
+        s.toggle("me", right); assertEquals("It took all week.", s.read("me")[t]!!.note)
+        s.toggle("me", right); assertTrue("the mark is taken back", s.read("me").isEmpty())
+        s.toggle("me", right); s.say("me", t, ""); s.toggle("me", wrong); s.toggle("me", right)
+        assertEquals("a reason that was cleared stays cleared", "", s.read("me")[t]!!.note)
+        assertEquals("and it is on disk", "The one", PointStore(d).read("me")[t]!!.message)
+    }
+
+    @Test fun aFileThatCannotBeReadIsSetAsideNotOverwritten() {
+        val d = dir(); File(d, "points.json").writeText("""{"v":9,"accounts":{}}""")
+        PointStore(d).put("me", Point.of(c(t, 9, "New")))
+        assertEquals("""{"v":9,"accounts":{}}""", File(d, "points.json.unread").readText()); assertEquals(1, PointStore(d).read("me").size)
+    }
+
+    // ---------- after midnight ----------
+    @Test fun yesterdayIsOfferedUntilItHasAPoint() {
+        val late = c(t.minusDays(1), 23, "Worked late"); val a = Activity(Fx.snap(listOf(late)), t)
+        assertEquals(t.minusDays(1), leftOpen(a, emptyMap()))
+        assertNull("it has been answered", leftOpen(a, mapOf(late.day to Point.of(late))))
+        assertNull("a rest has no point to find", leftOpen(Activity(Fx.snap(listOf(c(t.minusDays(2), 9, "Older"))), t), emptyMap()))
+    }
+
     // ---------- telling someone ----------
     private val y = t.minusDays(1)
     private val work = listOf(c(y, 9, "Fix login"), c(y, 10, "wip"), c(y, 11, "wip"), c(y, 12, "Merge branch 'main' into x"), c(y, 13, "Add tests", "me/beta"), c(t.minusDays(3), 9, "Older work"))

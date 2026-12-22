@@ -43,6 +43,8 @@ import kotlin.math.roundToInt
 
 private val GutterL = 46.dp
 private val GutterR = 48.dp
+/** Where the search and the repositories stand in the list, after the words and the comb. */
+private const val FILTERS = 2
 /** How many days "play" runs through. */
 private const val PLAYED = 30
 
@@ -96,6 +98,9 @@ fun RollPage(a: Activity, points: Map<LocalDate, Point>, learning: Learning?, mo
 
     fun only(r: String?) { quiet(); tick(); repo = r }
 
+    // Someone looking for words needs the answers in sight, so the field goes to the top and stays clear of the keyboard.
+    LaunchedEffect(seeking) { if (seeking) { if (reduce) list.scrollToItem(FILTERS) else list.animateScrollToItem(FILTERS) } }
+
     LazyColumn(Modifier.fillMaxSize(), list) {
         item("head") {
             Column(Modifier.fillMaxWidth().padding(horizontal = Inset).padding(top = 14.dp)) {
@@ -133,9 +138,11 @@ fun RollPage(a: Activity, points: Map<LocalDate, Point>, learning: Learning?, mo
                 val answers = rows.sumOf { it.lit.size }
                 watch?.let { w -> val n = pool.count { trackOf(it.hour) == w }; Txt("${Watch.entries[w].hours}, the watch of ${Watch.entries[w].raga}: ${if (solves) "$n solved" else commits(n)}, ${percent(n, pool.size)}.", Type.strong(16.sp)) }
                 val r = repo
-                if (r != null && !solves) AboutRepo(a, r) { quiet(); onHide(r); repo = null }
-                else if (search.hasWords) Txt(if (answers == 0) "Nothing has those words in the ${dayCount(a.coverageDays)} read so far." else "${if (solves) "$answers solved" else commits(answers)} with those words.", Type.strong(16.sp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (search.hasWords) Row(verticalAlignment = Alignment.CenterVertically) {
+                    Txt(if (answers == 0) "Nothing has those words in the ${dayCount(a.coverageDays)} read so far." else "${if (solves) "$answers solved" else commits(answers)} with those words.", Type.strong(16.sp), Modifier.weight(1f))
+                    if (answers > 0) GlyphButton(if (playing != null) Glyph.STOP else Glyph.PLAY, if (playing != null) "Stop" else "Play these over 30 days", Modifier.offset(x = 13.dp), onClick = ::play)
+                } else {
+                    if (r != null && !solves) AboutRepo(a, r) { quiet(); onHide(r); repo = null }
                     PillButton(if (playing != null) "Stop" else if (search.active) "Play these over 30 days" else "Play the last 30 days", glyph = if (playing != null) Glyph.STOP else Glyph.PLAY, onClick = ::play)
                 }
                 if (hidden.isNotEmpty()) Box(Modifier.heightIn(min = 48.dp).pressable(onClick = onShowAll), Alignment.CenterStart) {
@@ -176,7 +183,7 @@ internal fun story(a: Activity): String = buildString {
     else if (s.longest > 1) append(" The longest run was ").append(s.longest).append(if (s.longestCapped) "+" else "").append(" days.")
     val w = a.week
     if (a.covers(7)) { append(' ').append(number(w.thisWeek)).append(" in the last seven"); w.percent?.let { append(if (it > 0) ", up $it% on the seven before" else if (it < 0) ", down ${-it}% on the seven before" else ", the same as the seven before") }; append('.') }
-    a.busiestDay()?.let { append(" The fullest day lately was ").append(it.date.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.ENGLISH)).append(' ').append(it.date.dayOfMonth).append(", with ").append(it.count).append('.') }
+    a.busiestDay()?.let { append(" The fullest day lately was ").append(it.date.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.ENGLISH)).append(' ').append(it.date.dayOfMonth).append(if (it.date.month == a.today.month) "" else " " + it.date.month.getDisplayName(TextStyle.FULL, Locale.ENGLISH)).append(", with ").append(it.count).append('.') }
     a.snapshot.pulls?.let { p -> if (p.merged30 >= 0) append(" ").append(p.merged30).append(if (p.merged30 == 1) " pull request" else " pull requests").append(" merged in 30 days").append(if (p.open > 0) ", ${p.open} still open." else ".") }
 }
 
